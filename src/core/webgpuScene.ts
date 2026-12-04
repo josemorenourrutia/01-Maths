@@ -13,14 +13,21 @@ export interface LabSceneContext {
 
 export async function crearEscenaLab(viewport: HTMLElement): Promise<LabSceneContext> {
   const getSafeSize = () => ({
-    width: Math.max(1, viewport.clientWidth),
-    height: Math.max(1, viewport.clientHeight),
-    isVisible: viewport.clientWidth > 0 && viewport.clientHeight > 0,
+    width: Math.max(1, Math.floor(viewport.clientWidth)),
+    height: Math.max(1, Math.floor(viewport.clientHeight)),
   });
 
   const initial = getSafeSize();
 
   const renderer = new THREE.WebGPURenderer({ antialias: true });
+
+  // Blinda setSize a nivel de instancia: ninguna llamada externa puede pasar width=0 o height=0
+  const rawSetSize = renderer.setSize.bind(renderer);
+  renderer.setSize = (width: number, height: number, updateStyle?: boolean) => {
+    if (width <= 0 || height <= 0) return;
+    rawSetSize(Math.floor(width), Math.floor(height), updateStyle);
+  };
+
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setSize(initial.width, initial.height, false);
   renderer.domElement.style.width = '100%';
@@ -74,8 +81,8 @@ export async function crearEscenaLab(viewport: HTMLElement): Promise<LabSceneCon
   let lastHeight = initial.height;
 
   const syncViewportSize = () => {
-    const w = viewport.clientWidth;
-    const h = viewport.clientHeight;
+    const w = Math.floor(viewport.clientWidth);
+    const h = Math.floor(viewport.clientHeight);
     if (w <= 0 || h <= 0) return;
 
     if (w !== lastWidth || h !== lastHeight) {
@@ -94,8 +101,8 @@ export async function crearEscenaLab(viewport: HTMLElement): Promise<LabSceneCon
   window.addEventListener('resize', syncViewportSize);
 
   renderer.setAnimationLoop(() => {
-    const w = viewport.clientWidth;
-    const h = viewport.clientHeight;
+    const w = Math.floor(viewport.clientWidth);
+    const h = Math.floor(viewport.clientHeight);
     if (w <= 0 || h <= 0) return;
 
     if (w !== lastWidth || h !== lastHeight) {
