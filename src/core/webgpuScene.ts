@@ -12,32 +12,37 @@ export interface LabSceneContext {
 }
 
 export async function crearEscenaLab(viewport: HTMLElement): Promise<LabSceneContext> {
+  const getSafeSize = () => ({
+    width: Math.max(1, viewport.clientWidth),
+    height: Math.max(1, viewport.clientHeight),
+    isVisible: viewport.clientWidth > 0 && viewport.clientHeight > 0,
+  });
+
+  const initial = getSafeSize();
+
   const renderer = new THREE.WebGPURenderer({ antialias: true });
-  renderer.setSize(viewport.clientWidth, viewport.clientHeight);
-  renderer.setPixelRatio(window.devicePixelRatio);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(initial.width, initial.height, false);
+  renderer.domElement.style.width = '100%';
+  renderer.domElement.style.height = '100%';
+  renderer.domElement.style.display = 'block';
   viewport.appendChild(renderer.domElement);
+
   await renderer.init();
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x0f1014);
 
-  // const camera = new THREE.PerspectiveCamera(
-  //   45,
-  //   viewport.clientWidth / viewport.clientHeight,
-  //   0.1,
-  //   100
-  // );
-  // camera.position.set(5.4, 4.6, 6.4);
-
   const camera = new THREE.PerspectiveCamera(
-    55, // Antes: 45 (subir a 55°-60° da más amplitud sin distorsionar demasiado)
-    viewport.clientWidth / viewport.clientHeight,
+    55,
+    initial.width / initial.height,
     0.1,
-    150 // Plano lejano ampliado por si alejas mucho la cámara
+    150
   );
-  camera.position.set(7.5, 6.4, 8.8); // Antes: (5.4, 4.6, 6.4)
+  camera.position.set(7.5, 6.4, 8.8);
 
   const controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
   controls.update();
 
   scene.add(new THREE.AmbientLight(0xffffff, 1.4));
@@ -65,13 +70,39 @@ export async function crearEscenaLab(viewport: HTMLElement): Promise<LabSceneCon
     grupoEscena.add(grid);
   };
 
-  window.addEventListener('resize', () => {
-    camera.aspect = viewport.clientWidth / viewport.clientHeight;
-    camera.updateProjectionMatrix();
-    renderer.setSize(viewport.clientWidth, viewport.clientHeight);
+  let lastWidth = initial.width;
+  let lastHeight = initial.height;
+
+  const syncViewportSize = () => {
+    const w = viewport.clientWidth;
+    const h = viewport.clientHeight;
+    if (w <= 0 || h <= 0) return;
+
+    if (w !== lastWidth || h !== lastHeight) {
+      lastWidth = w;
+      lastHeight = h;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h, false);
+    }
+  };
+
+  const resizeObserver = new ResizeObserver(() => {
+    syncViewportSize();
   });
+  resizeObserver.observe(viewport);
+  window.addEventListener('resize', syncViewportSize);
 
   renderer.setAnimationLoop(() => {
+    const w = viewport.clientWidth;
+    const h = viewport.clientHeight;
+    if (w <= 0 || h <= 0) return;
+
+    if (w !== lastWidth || h !== lastHeight) {
+      syncViewportSize();
+    }
+
+    controls.update();
     renderer.render(scene, camera);
   });
 
