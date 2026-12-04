@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Laboratorio 3D WebGPU — Optimización sobre Curva Intersección</title>
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css"
+    />
+    <script
+      defer
+      src="https://cdn.jsdelivr.net/npm/mathlive@0.101.0/dist/mathlive.min.js"
+    ></script>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family:
+          system-ui,
+          -apple-system,
+          sans-serif;
+        background: #0f1014;
+        color: #e4e4e7;
+        display: grid;
+        grid-template-columns: 440px 1fr;
+        height: 100vh;
+        overflow: hidden;
+      }
+      #sidebar {
+        background: #18181d;
+        border-right: 1px solid #2e2e36;
+        padding: 16px;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      h2 {
+        margin: 0 0 2px 0;
+        font-size: 16px;
+        color: #38bdf8;
+      }
+      .card {
+        background: #202026;
+        border: 1px solid #32323c;
+        border-radius: 8px;
+        padding: 11px;
+      }
+      .card-title {
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: #a1a1aa;
+        margin-bottom: 7px;
+        font-weight: 700;
+      }
+      .math-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 8px;
+      }
+      .math-lbl {
+        min-width: 88px;
+        font-size: 13px;
+      }
+      math-field {
+        width: 100%;
+        background: #141418;
+        color: #f4f4f5;
+        border: 1px solid #3f3f46;
+        border-radius: 6px;
+        padding: 4px 8px;
+        font-size: 14px;
+        --caret-color: #38bdf8;
+      }
+      select {
+        width: 100%;
+        background: #141418;
+        border: 1px solid #3f3f46;
+        color: #fff;
+        padding: 6px 8px;
+        border-radius: 5px;
+        font-size: 12.5px;
+        margin-bottom: 8px;
+      }
+      .checks-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr 1fr;
+        gap: 6px;
+        margin-bottom: 10px;
+      }
+      .check-row {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 11.5px;
+        color: #d4d4d8;
+        cursor: pointer;
+      }
+      button {
+        width: 100%;
+        padding: 9px 12px;
+        border-radius: 6px;
+        border: none;
+        background: #0284c7;
+        color: #fff;
+        font-weight: 600;
+        cursor: pointer;
+        font-size: 13px;
+      }
+      button:hover {
+        background: #0369a1;
+      }
+      .math-out {
+        background: #141418;
+        border-radius: 6px;
+        padding: 8px;
+        overflow-x: auto;
+        font-size: 0.82em;
+      }
+      .crit-item {
+        background: #141418;
+        border-left: 3px solid #38bdf8;
+        border-radius: 5px;
+        padding: 8px 10px;
+        margin-bottom: 7px;
+        font-family: monospace;
+        font-size: 11.5px;
+        line-height: 1.45;
+        cursor: pointer;
+        transition: background 0.15s ease;
+      }
+      .crit-item:hover,
+      .crit-active {
+        background: #262632;
+      }
+      .crit-max {
+        border-left-color: #10b981;
+      }
+      .crit-min {
+        border-left-color: #f43f5e;
+      }
+      .crit-saddle {
+        border-left-color: #eab308;
+      }
+      #viewport {
+        position: relative;
+        width: 100%;
+        height: 100%;
+      }
+      #hud {
+        position: absolute;
+        top: 14px;
+        left: 14px;
+        right: 14px;
+        display: flex;
+        justify-content: space-between;
+        gap: 10px;
+        pointer-events: none;
+      }
+      .badge {
+        background: rgba(20, 20, 26, 0.88);
+        border: 1px solid #333;
+        padding: 8px 12px;
+        border-radius: 6px;
+        font-size: 11.5px;
+        backdrop-filter: blur(4px);
+        line-height: 1.45;
+      }
+      #errLog {
+        font-family: monospace;
+        color: #f87171;
+        font-size: 12px;
+        margin-top: 6px;
+      }
+    </style>
+  </head>
+  <body>
+    <aside id="sidebar">
+      <div>
+        <h2>2. Optimización sobre Curva G₁=0 ∩ G₂=0</h2>
+        <div style="font-size: 11.5px; color: #a1a1aa">
+          Dos multiplicadores (λ₁, λ₂) + Hessiana Orlada 5×5
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">1. Objetivo y Dos Restricciones</div>
+        <select id="presetSelect"></select>
+
+        <div class="math-row">
+          <span class="math-lbl" id="lblF"></span>
+          <math-field id="mfF">x + y + 2z</math-field>
+        </div>
+        <div class="math-row">
+          <span class="math-lbl" id="lblG1"></span>
+          <math-field id="mfG1">x^2 + y^2 + z^2 - 4</math-field>
+        </div>
+        <div class="math-row">
+          <span class="math-lbl" id="lblG2"></span>
+          <math-field id="mfG2">(x - 1)^2 + y^2 - 1</math-field>
+        </div>
+
+        <div class="checks-grid">
+          <label class="check-row">
+            <input type="checkbox" id="chkG1" checked />
+            G₁=0 (Cian)
+          </label>
+          <label class="check-row">
+            <input type="checkbox" id="chkG2" checked />
+            G₂=0 (Violeta)
+          </label>
+          <label class="check-row">
+            <input type="checkbox" id="chkF" checked />
+            F=F* (Ámbar)
+          </label>
+        </div>
+
+        <button id="btnResolver">Calcular Extremos sobre la Curva 3D</button>
+        <div id="errLog"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">2. Sistema ∇L = 0 (5×5)</div>
+        <div class="math-out" id="lagrangeRender"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">3. Hessiana Orlada 5×5</div>
+        <div class="math-out" id="hessianRender"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          4. Puntos Críticos (clic para inspeccionar)
+        </div>
+        <div id="criticosList"></div>
+      </div>
+    </aside>
+
+    <main id="viewport">
+      <div id="hud">
+        <div class="badge">
+          <strong>Tubo dorado:</strong> G₁=0 ∩ G₂=0 |
+          <strong>Cian:</strong> G₁=0 | <strong>Violeta:</strong> G₂=0 |
+          <strong>Ámbar:</strong> Nivel F=F*<br />
+          <strong>Vectores coplanares:</strong>
+          <span style="color: #4ade80">∇F (Verde)</span> =
+          <span style="color: #fb923c">λ₁∇G₁ (Naranja)</span> +
+          <span style="color: #f472b6">λ₂∇G₂ (Rosa)</span> |
+          <span style="color: #f8fafc">Tangente (Blanco)</span>
+        </div>
+        <div class="badge" id="backendStatus">Iniciando WebGPU...</div>
+      </div>
+    </main>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
