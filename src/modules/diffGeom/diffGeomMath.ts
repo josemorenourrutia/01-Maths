@@ -298,10 +298,8 @@ export function extraerCurvaNivelEnPlano(
 
   const interp = (
     ax: number,
-    ay: number,
     az: number,
     bx: number,
-    by: number,
     bz: number,
     da: number,
     db: number
@@ -331,9 +329,9 @@ export function extraerCurvaNivelEnPlano(
     if (s0 === s1 && s1 === s2) continue;
 
     const hits: [number, number][] = [];
-    if (s0 !== s1) hits.push(interp(x0, y0, z0, x1, y1, z1, d0, d1));
-    if (s1 !== s2) hits.push(interp(x1, y1, z1, x2, y2, z2, d1, d2));
-    if (s2 !== s0 && hits.length < 2) hits.push(interp(x2, y2, z2, x0, y0, z0, d2, d0));
+    if (s0 !== s1) hits.push(interp(x0, z0, x1, z1, d0, d1));
+    if (s1 !== s2) hits.push(interp(x1, z1, x2, z2, d1, d2));
+    if (s2 !== s0 && hits.length < 2) hits.push(interp(x2, z2, x0, z0, d2, d0));
 
     if (hits.length === 2) {
       const dx = hits[1][0] - hits[0][0];
