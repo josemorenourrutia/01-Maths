@@ -43,12 +43,16 @@ export async function crearEscenaLab(viewport: HTMLElement): Promise<LabSceneCon
   const camera = new THREE.PerspectiveCamera(
     55,
     initial.width / initial.height,
-    0.1,
-    150
+    0.01,
+    100
+    // 0.1,
+    // 150
   );
   camera.position.set(7.5, 6.4, 8.8);
 
   const controls = new OrbitControls(camera, renderer.domElement);
+  controls.minDistance = 0.35;
+  controls.maxDistance = 25;
   controls.enableDamping = true;
   controls.update();
 

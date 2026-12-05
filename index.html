@@ -255,6 +255,23 @@
       .katex {
         font-size: 1.05em !important;
       }
+      math-field.lag-mf {
+        display: block;
+        width: 100%;
+        box-sizing: border-box;
+        background: #0f172a;
+        color: #f8fafc;
+        border: 1px solid #475569;
+        border-radius: 4px;
+        padding: 3px 6px;
+        font-size: 13px;
+        --caret-color: #38bdf8;
+        --selection-background-color: rgba(56, 189, 248, 0.28);
+      }
+      math-field.lag-mf:focus-within {
+        border-color: #38bdf8;
+        outline: none;
+      }
     </style>
   </head>
   <body>
@@ -289,6 +306,7 @@
           <option value="mod11">
             11. Geometría Diferencial, Curvas de Nivel y Frenet
           </option>
+          <option value="mod12">12. Extremos Absolutos y Lagrange</option>
         </select>
       </div>
 

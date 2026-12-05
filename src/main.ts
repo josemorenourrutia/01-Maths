@@ -12,6 +12,7 @@ import { mountSurfaceIntersectionModule } from './modules/surfaceIntersectionMod
 import { mountImplicitCsgModule } from './modules/implicitCsgModule';
 import { mountHybridCsgModule } from './modules/hybridCsgModule';
 import { mountDiffGeomModule } from './modules/diffGeomModule';
+import { mountLagrangeModule } from './modules/lagrangeModule';
 
 async function init() {
   const viewport = document.getElementById('viewport') as HTMLElement;
@@ -31,6 +32,14 @@ async function init() {
     opt9.value = 'mod9';
     opt9.textContent = '9. CSG Implícito (Unión, Intersección y Diferencia)';
     switcher.appendChild(opt9);
+  }
+
+  // Asegura que la opción del Módulo 12 exista en el selector HTML
+  if (!switcher.querySelector('option[value="mod12"]')) {
+    const opt12 = document.createElement('option');
+    opt12.value = 'mod12';
+    opt12.textContent = '12. Extremos Absolutos y Multiplicadores de Lagrange';
+    switcher.appendChild(opt12);
   }
 
   const lab = await crearEscenaLab(viewport);
@@ -71,6 +80,8 @@ async function init() {
       cleanup = await mountHybridCsgModule(lab, panel, hudLegend, backendStatus);
     } else if (id === 'mod11') {
       cleanup = await mountDiffGeomModule(lab, panel, hudLegend, backendStatus);
+    } else if (id === 'mod12') {
+      cleanup = mountLagrangeModule(lab, panel, hudLegend, backendStatus);
     }
 
     if (typeof cleanup === 'function') {
