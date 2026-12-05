@@ -354,6 +354,149 @@ export function extraerCurvaNivelEnPlano(
  * sobre la superficie F(x, y, z) = 0 desde el punto del cursor, devolviendo
  * los puntos en coordenadas Three.js tanto en 3D como proyectados en el suelo.
  */
+// export function calcularLineasMaximoDescenso(
+//   tipo: SuperficieAnalisisTipo,
+//   param: number,
+//   pMathSeed: Pt3,
+//   yFloor: number
+// ): {
+//   descenso3D: THREE.Vector3[];
+//   descensoFloor: THREE.Vector3[];
+//   ascenso3D: THREE.Vector3[];
+//   ascensoFloor: THREE.Vector3[];
+// } {
+//   const D = DOMAIN_MAX * 0.92;
+//   const h = 0.025;
+//   const maxSteps = 130;
+
+//   const isExplicit =
+//     tipo === 'paraboloide_exp' ||
+//     tipo === 'silla_montar' ||
+//     tipo === 'gaussiana' ||
+//     tipo === 'ondas_sin_cos';
+
+//   const campoDescensoUnitario = (x: number, y: number, z: number): Pt3 | null => {
+//     const [gx, gy, gz] = evalGradienteF(tipo, param, x, y, z);
+//     const gLen = Math.hypot(gx, gy, gz);
+//     if (gLen < 1e-6) return null;
+
+//     if (isExplicit) {
+//       const g2D = Math.hypot(gx, gy);
+//       if (g2D < 1e-4) return null;
+//       const dx = gx / g2D;
+//       const dy = gy / g2D;
+//       const dz = -g2D / (Math.abs(gz) > 1e-5 ? gz : 1);
+//       const norm = Math.hypot(dx, dy, dz) || 1;
+//       return [dx / norm, dy / norm, dz / norm];
+//     }
+
+//     const nx = gx / gLen;
+//     const ny = gy / gLen;
+//     const nz = gz / gLen;
+//     const tx = nz * nx;
+//     const ty = nz * ny;
+//     const tz = nz * nz - 1;
+//     const tLen = Math.hypot(tx, ty, tz);
+//     if (tLen < 1e-4) return null;
+//     return [tx / tLen, ty / tLen, tz / tLen];
+//   };
+
+//   const proyectarSobreSuperficie = (x: number, y: number, z: number): Pt3 => {
+//     if (isExplicit) {
+//       const zExact = THREE.MathUtils.clamp(
+//         evalSuperficieF(tipo, param, x, y, 0),
+//         -DOMAIN_MAX,
+//         DOMAIN_MAX
+//       );
+//       return [x, y, zExact];
+//     }
+//     let px = x;
+//     let py = y;
+//     let pz = z;
+//     for (let it = 0; it < 2; it++) {
+//       const val = evalSuperficieF(tipo, param, px, py, pz);
+//       const [gx, gy, gz] = evalGradienteF(tipo, param, px, py, pz);
+//       const g2 = gx * gx + gy * gy + gz * gz;
+//       if (g2 < 1e-10) break;
+//       const s = val / g2;
+//       px -= s * gx;
+//       py -= s * gy;
+//       pz -= s * gz;
+//     }
+//     return [px, py, pz];
+//   };
+
+//   const integrarRama = (signo: 1 | -1): { pts3D: THREE.Vector3[]; ptsFloor: THREE.Vector3[] } => {
+//     const pts3D: THREE.Vector3[] = [];
+//     const ptsFloor: THREE.Vector3[] = [];
+
+//     let [x, y, z] = pMathSeed;
+//     const pushPt = (px: number, py: number, pz: number) => {
+//       const [tx, ty, tz] = toThree([px, py, pz]);
+//       pts3D.push(new THREE.Vector3(tx, ty + 0.004, tz));
+//       ptsFloor.push(new THREE.Vector3(tx, yFloor, tz));
+//     };
+
+//     pushPt(x, y, z);
+
+//     for (let step = 0; step < maxSteps; step++) {
+//       const k1 = campoDescensoUnitario(x, y, z);
+//       if (!k1) break;
+
+//       const k2 = campoDescensoUnitario(
+//         x + 0.5 * h * signo * k1[0],
+//         y + 0.5 * h * signo * k1[1],
+//         z + 0.5 * h * signo * k1[2]
+//       );
+//       if (!k2) break;
+
+//       const k3 = campoDescensoUnitario(
+//         x + 0.5 * h * signo * k2[0],
+//         y + 0.5 * h * signo * k2[1],
+//         z + 0.5 * h * signo * k2[2]
+//       );
+//       if (!k3) break;
+
+//       const k4 = campoDescensoUnitario(
+//         x + h * signo * k3[0],
+//         y + h * signo * k3[1],
+//         z + h * signo * k3[2]
+//       );
+//       if (!k4) break;
+
+//       const nx = x + (h / 6) * signo * (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0]);
+//       const ny = y + (h / 6) * signo * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1]);
+//       const nz = z + (h / 6) * signo * (k1[2] + 2 * k2[2] + 2 * k3[2] + k4[2]);
+
+//       if (Math.abs(nx) > D || Math.abs(ny) > D || Math.abs(nz) > D) break;
+
+//       const [px, py, pz] = proyectarSobreSuperficie(nx, ny, nz);
+//       if (Math.hypot(px - x, py - y, pz - z) < 1e-4) break;
+
+//       x = px;
+//       y = py;
+//       z = pz;
+//       pushPt(x, y, z);
+//     }
+
+//     return { pts3D, ptsFloor };
+//   };
+
+//   const desc = integrarRama(1);
+//   const asc = integrarRama(-1);
+
+//   return {
+//     descenso3D: desc.pts3D,
+//     descensoFloor: desc.ptsFloor,
+//     ascenso3D: asc.pts3D,
+//     ascensoFloor: asc.ptsFloor
+//   };
+// }
+/**
+ * Integra mediante RK4 las trayectorias de máximo descenso (-∇z) y máximo ascenso (+∇z)
+ * sobre la superficie F(x, y, z) = 0 desde el punto del cursor, devolviendo
+ * los puntos en coordenadas Three.js tanto en 3D como proyectados en el suelo.
+ */
 export function calcularLineasMaximoDescenso(
   tipo: SuperficieAnalisisTipo,
   param: number,
@@ -366,8 +509,8 @@ export function calcularLineasMaximoDescenso(
   ascensoFloor: THREE.Vector3[];
 } {
   const D = DOMAIN_MAX * 0.92;
-  const h = 0.025;
-  const maxSteps = 130;
+  const h = 0.03;
+  const maxSteps = 420;
 
   const isExplicit =
     tipo === 'paraboloide_exp' ||
@@ -375,21 +518,24 @@ export function calcularLineasMaximoDescenso(
     tipo === 'gaussiana' ||
     tipo === 'ondas_sin_cos';
 
+  // Campo unitario tangente en dirección de MÁXIMO DESCENSO (z decreciente)
   const campoDescensoUnitario = (x: number, y: number, z: number): Pt3 | null => {
     const [gx, gy, gz] = evalGradienteF(tipo, param, x, y, z);
     const gLen = Math.hypot(gx, gy, gz);
-    if (gLen < 1e-6) return null;
+    if (gLen < 1e-7) return null;
 
     if (isExplicit) {
+      // evalGradienteF devuelve [∂f/∂x, ∂f/∂y, 1] para superficies explícitas
       const g2D = Math.hypot(gx, gy);
-      if (g2D < 1e-4) return null;
-      const dx = gx / g2D;
-      const dy = gy / g2D;
-      const dz = -g2D / (Math.abs(gz) > 1e-5 ? gz : 1);
+      if (g2D < 1e-6) return null;
+      const dx = -gx / g2D;
+      const dy = -gy / g2D;
+      const dz = -g2D;
       const norm = Math.hypot(dx, dy, dz) || 1;
       return [dx / norm, dy / norm, dz / norm];
     }
 
+    // Proyección de -e_z sobre el plano tangente a F(x,y,z)=0
     const nx = gx / gLen;
     const ny = gy / gLen;
     const nz = gz / gLen;
@@ -397,7 +543,7 @@ export function calcularLineasMaximoDescenso(
     const ty = nz * ny;
     const tz = nz * nz - 1;
     const tLen = Math.hypot(tx, ty, tz);
-    if (tLen < 1e-4) return null;
+    if (tLen < 1e-6) return null;
     return [tx / tLen, ty / tLen, tz / tLen];
   };
 
@@ -413,7 +559,7 @@ export function calcularLineasMaximoDescenso(
     let px = x;
     let py = y;
     let pz = z;
-    for (let it = 0; it < 2; it++) {
+    for (let it = 0; it < 3; it++) {
       const val = evalSuperficieF(tipo, param, px, py, pz);
       const [gx, gy, gz] = evalGradienteF(tipo, param, px, py, pz);
       const g2 = gx * gx + gy * gy + gz * gz;
@@ -426,14 +572,38 @@ export function calcularLineasMaximoDescenso(
     return [px, py, pz];
   };
 
+  // Recorta el segmento (x0,y0,z0) -> (x1,y1,z1) contra el cubo [-lim, lim]^3
+  const recortarAlDominio = (
+    x0: number,
+    y0: number,
+    z0: number,
+    x1: number,
+    y1: number,
+    z1: number,
+    lim: number
+  ): Pt3 => {
+    let tMin = 1.0;
+    const checkAxis = (a0: number, a1: number) => {
+      const da = a1 - a0;
+      if (Math.abs(da) < 1e-12) return;
+      if (a1 > lim) tMin = Math.min(tMin, (lim - a0) / da);
+      else if (a1 < -lim) tMin = Math.min(tMin, (-lim - a0) / da);
+    };
+    checkAxis(x0, x1);
+    checkAxis(y0, y1);
+    checkAxis(z0, z1);
+    tMin = THREE.MathUtils.clamp(tMin, 0, 1);
+    return [x0 + tMin * (x1 - x0), y0 + tMin * (y1 - y0), z0 + tMin * (z1 - z0)];
+  };
+
   const integrarRama = (signo: 1 | -1): { pts3D: THREE.Vector3[]; ptsFloor: THREE.Vector3[] } => {
     const pts3D: THREE.Vector3[] = [];
     const ptsFloor: THREE.Vector3[] = [];
 
-    let [x, y, z] = pMathSeed;
+    let [x, y, z] = proyectarSobreSuperficie(pMathSeed[0], pMathSeed[1], pMathSeed[2]);
     const pushPt = (px: number, py: number, pz: number) => {
       const [tx, ty, tz] = toThree([px, py, pz]);
-      pts3D.push(new THREE.Vector3(tx, ty + 0.004, tz));
+      pts3D.push(new THREE.Vector3(tx, ty + 0.006, tz));
       ptsFloor.push(new THREE.Vector3(tx, yFloor, tz));
     };
 
@@ -468,10 +638,26 @@ export function calcularLineasMaximoDescenso(
       const ny = y + (h / 6) * signo * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1]);
       const nz = z + (h / 6) * signo * (k1[2] + 2 * k2[2] + 2 * k3[2] + k4[2]);
 
-      if (Math.abs(nx) > D || Math.abs(ny) > D || Math.abs(nz) > D) break;
+      // Si sale del dominio [-D, D]^3, proyecta exactamente hasta el borde antes de terminar
+      if (Math.abs(nx) > D || Math.abs(ny) > D || Math.abs(nz) > D) {
+        const [bx, by, bz] = recortarAlDominio(x, y, z, nx, ny, nz, D);
+        const [px, py, pz] = proyectarSobreSuperficie(bx, by, bz);
+        pushPt(px, py, pz);
+        break;
+      }
+
+      // En superficies explícitas recortadas en altura (±DOMAIN_MAX), detener al tocar el techo/suelo de recorte
+      if (isExplicit) {
+        const zRaw = evalSuperficieF(tipo, param, nx, ny, 0);
+        if (Math.abs(zRaw) > DOMAIN_MAX) {
+          const [px, py, pz] = proyectarSobreSuperficie(nx, ny, nz);
+          pushPt(px, py, pz);
+          break;
+        }
+      }
 
       const [px, py, pz] = proyectarSobreSuperficie(nx, ny, nz);
-      if (Math.hypot(px - x, py - y, pz - z) < 1e-4) break;
+      if (Math.hypot(px - x, py - y, pz - z) < 1e-5) break;
 
       x = px;
       y = py;
