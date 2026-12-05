@@ -1,3 +1,5 @@
+import 'katex/dist/katex.min.css';
+import 'mathlive';
 import { crearEscenaLab } from './core/webgpuScene';
 import { mountSurfaceLagrangeModule } from './modules/surfaceLagrange';
 import { mountCurveLagrangeModule } from './modules/curveIntersection';
@@ -17,6 +19,11 @@ async function init() {
   const switcher = document.getElementById('moduleSwitcher') as HTMLSelectElement;
   const hudLegend = document.getElementById('hudLegend') as HTMLElement;
   const backendStatus = document.getElementById('backendStatus') as HTMLElement;
+
+  // Asegura que CSS Grid haya calculado las dimensiones del viewport antes de iniciar WebGPU
+  if (viewport.clientWidth === 0 || viewport.clientHeight === 0) {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  }
 
   // Asegura que la opción del Módulo 9 exista en el selector HTML
   if (!switcher.querySelector('option[value="mod9"]')) {
