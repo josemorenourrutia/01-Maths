@@ -7,6 +7,20 @@ import {
   type LocalSurfaceFrame
 } from './diffGeomMath';
 
+function crearGeometriaTuboOEmpty(pts: THREE.Vector3[], radius: number): THREE.BufferGeometry {
+  if (pts.length < 2) return new THREE.BufferGeometry();
+  const clean: THREE.Vector3[] = [pts[0]];
+  for (let i = 1; i < pts.length; i++) {
+    if (pts[i].distanceToSquared(clean[clean.length - 1]) > 1e-8) {
+      clean.push(pts[i]);
+    }
+  }
+  if (clean.length < 2) return new THREE.BufferGeometry();
+  const curve = new THREE.CatmullRomCurve3(clean, false, 'centripetal', 0.2);
+  const segs = Math.min(320, Math.max(24, clean.length));
+  return new THREE.TubeGeometry(curve, segs, radius, 8, false);
+}
+
 export class DiffGeomVisualRig {
   public readonly root = new THREE.Group();
   public readonly frenetGroup = new THREE.Group();
@@ -24,10 +38,10 @@ export class DiffGeomVisualRig {
   private readonly active3DLine: THREE.LineSegments;
   private readonly activeFloorLine: THREE.LineSegments;
 
-  private readonly descent3DLine: THREE.Line;
-  private readonly descentFloorLine: THREE.Line;
-  private readonly ascent3DLine: THREE.Line;
-  private readonly ascentFloorLine: THREE.Line;
+  private readonly descent3DMesh: THREE.Mesh;
+  private readonly descentFloorMesh: THREE.Mesh;
+  private readonly ascent3DMesh: THREE.Mesh;
+  private readonly ascentFloorMesh: THREE.Mesh;
 
   private readonly cursorPointMesh: THREE.Mesh;
   private readonly floorPointMesh: THREE.Mesh;
@@ -55,7 +69,7 @@ export class DiffGeomVisualRig {
     const floorGeo = new THREE.PlaneGeometry(floorSize, floorSize);
     floorGeo.rotateX(-Math.PI / 2);
     const floorMat = new THREE.MeshStandardMaterial({
-      color: '#0f172a',
+      color: 0x0f172a,
       roughness: 0.9,
       metalness: 0.05,
       side: THREE.DoubleSide,
@@ -71,7 +85,7 @@ export class DiffGeomVisualRig {
     const sliceGeo = new THREE.PlaneGeometry(floorSize, floorSize);
     sliceGeo.rotateX(-Math.PI / 2);
     const sliceMat = new THREE.MeshBasicMaterial({
-      color: '#38bdf8',
+      color: 0x38bdf8,
       transparent: true,
       opacity: 0.11,
       side: THREE.DoubleSide,
@@ -84,7 +98,7 @@ export class DiffGeomVisualRig {
     this.static3DLines = new THREE.LineSegments(
       new THREE.BufferGeometry(),
       new THREE.LineBasicMaterial({
-        color: '#e2e8f0',
+        color: 0xe2e8f0,
         transparent: true,
         opacity: 0.65
       })
@@ -94,7 +108,7 @@ export class DiffGeomVisualRig {
     this.staticFloorLines = new THREE.LineSegments(
       new THREE.BufferGeometry(),
       new THREE.LineBasicMaterial({
-        color: '#38bdf8',
+        color: 0x38bdf8,
         transparent: true,
         opacity: 0.85
       })
@@ -104,60 +118,43 @@ export class DiffGeomVisualRig {
     // 4. Curva de nivel activa bajo el cursor (3D y proyectada en suelo)
     this.active3DLine = new THREE.LineSegments(
       new THREE.BufferGeometry(),
-      new THREE.LineBasicMaterial({ color: '#fde047' })
+      new THREE.LineBasicMaterial({ color: 0xfde047 })
     );
     this.cursorGroup.add(this.active3DLine);
 
     this.activeFloorLine = new THREE.LineSegments(
       new THREE.BufferGeometry(),
-      new THREE.LineBasicMaterial({ color: '#fde047' })
+      new THREE.LineBasicMaterial({ color: 0xfde047 })
     );
     this.cursorGroup.add(this.activeFloorLine);
 
-    // 4b. Líneas de máximo descenso (-∇f) y ascenso (+∇f) ortogonales a las curvas de nivel
-    this.descent3DLine = new THREE.Line(
-      new THREE.BufferGeometry(),
-      // new THREE.LineBasicMaterial({ color: '#f97316' })
-      new THREE.LineBasicMaterial({ color: '#ff1e42' })
-    );
-    this.descentFloorLine = new THREE.Line(
-      new THREE.BufferGeometry(),
-      new THREE.LineBasicMaterial({ color: '#ff1e42' })
-    );
-    this.ascent3DLine = new THREE.Line(
-      new THREE.BufferGeometry(),
-      new THREE.LineBasicMaterial({
-        color: '#fb7185',
-        transparent: true,
-        opacity: 0.85
-      })
-    );
-    this.ascentFloorLine = new THREE.Line(
-      new THREE.BufferGeometry(),
-      new THREE.LineBasicMaterial({
-        color: '#fb7185',
-        transparent: true,
-        opacity: 0.85
-      })
-    );
+    // 4b. Trayectorias de máximo descenso (-∇f, rojo intenso) y ascenso (+∇f)
+    const descentMat = new THREE.MeshBasicMaterial({ color: 0xdc2626 });
+    const ascentMat = new THREE.MeshBasicMaterial({ color: 0x34d399 });
+
+    this.descent3DMesh = new THREE.Mesh(new THREE.BufferGeometry(), descentMat);
+    this.descentFloorMesh = new THREE.Mesh(new THREE.BufferGeometry(), descentMat);
+    this.ascent3DMesh = new THREE.Mesh(new THREE.BufferGeometry(), ascentMat);
+    this.ascentFloorMesh = new THREE.Mesh(new THREE.BufferGeometry(), ascentMat);
+
     this.cursorGroup.add(
-      this.descent3DLine,
-      this.descentFloorLine,
-      this.ascent3DLine,
-      this.ascentFloorLine
+      this.descent3DMesh,
+      this.descentFloorMesh,
+      this.ascent3DMesh,
+      this.ascentFloorMesh
     );
 
     // 5. Puntos de inspección y línea vertical de proyección
     const ptGeo = new THREE.SphereGeometry(0.036, 16, 16);
     this.cursorPointMesh = new THREE.Mesh(
       ptGeo,
-      new THREE.MeshBasicMaterial({ color: '#fde047' })
+      new THREE.MeshBasicMaterial({ color: 0xfde047 })
     );
     this.cursorGroup.add(this.cursorPointMesh);
 
     this.floorPointMesh = new THREE.Mesh(
       ptGeo,
-      new THREE.MeshBasicMaterial({ color: '#fb923c' })
+      new THREE.MeshBasicMaterial({ color: 0xdc2626 })
     );
     this.cursorGroup.add(this.floorPointMesh);
 
@@ -168,7 +165,7 @@ export class DiffGeomVisualRig {
     this.dropLine = new THREE.Line(
       dropGeo,
       new THREE.LineDashedMaterial({
-        color: '#fde047',
+        color: 0xfde047,
         dashSize: 0.08,
         gapSize: 0.05,
         transparent: true,
@@ -190,7 +187,7 @@ export class DiffGeomVisualRig {
 
     const tanGeo = new THREE.PlaneGeometry(0.95, 0.95);
     const tanMat = new THREE.MeshStandardMaterial({
-      color: '#38bdf8',
+      color: 0x38bdf8,
       transparent: true,
       opacity: 0.28,
       roughness: 0.3,
@@ -200,7 +197,7 @@ export class DiffGeomVisualRig {
     this.tangentPlaneMesh = new THREE.Mesh(tanGeo, tanMat);
     const tanBorder = new THREE.LineSegments(
       new THREE.EdgesGeometry(tanGeo),
-      new THREE.LineBasicMaterial({ color: '#7dd3fc' })
+      new THREE.LineBasicMaterial({ color: 0x7dd3fc })
     );
     this.tangentPlaneMesh.add(tanBorder);
     this.cursorGroup.add(this.tangentPlaneMesh);
@@ -209,7 +206,7 @@ export class DiffGeomVisualRig {
       new THREE.Vector3(1, 0, 0),
       new THREE.Vector3(),
       0.6,
-      0xdc2626, //0xf97316,
+      0xdc2626,
       0.15,
       0.08
     );
@@ -218,7 +215,7 @@ export class DiffGeomVisualRig {
     // 7. Triedro móvil (T, N, B) y plano osculador
     this.frenetPointMesh = new THREE.Mesh(
       new THREE.SphereGeometry(0.038, 16, 16),
-      new THREE.MeshBasicMaterial({ color: '#ffffff' })
+      new THREE.MeshBasicMaterial({ color: 0xffffff })
     );
     this.frenetGroup.add(this.frenetPointMesh);
 
@@ -250,7 +247,7 @@ export class DiffGeomVisualRig {
 
     const oscGeo = new THREE.PlaneGeometry(0.75, 0.75);
     const oscMat = new THREE.MeshBasicMaterial({
-      color: '#f43f5e',
+      color: 0xf43f5e,
       transparent: true,
       opacity: 0.22,
       side: THREE.DoubleSide,
@@ -259,7 +256,7 @@ export class DiffGeomVisualRig {
     this.osculatingPlaneMesh = new THREE.Mesh(oscGeo, oscMat);
     const oscBorder = new THREE.LineSegments(
       new THREE.EdgesGeometry(oscGeo),
-      new THREE.LineBasicMaterial({ color: '#fda4af' })
+      new THREE.LineBasicMaterial({ color: 0xfda4af })
     );
     this.osculatingPlaneMesh.add(oscBorder);
     this.frenetGroup.add(this.osculatingPlaneMesh);
@@ -335,17 +332,17 @@ export class DiffGeomVisualRig {
         yActiveFloor + 0.008
       );
 
-      this.descent3DLine.geometry.dispose();
-      this.descent3DLine.geometry = new THREE.BufferGeometry().setFromPoints(descenso3D);
+      this.descent3DMesh.geometry.dispose();
+      this.descent3DMesh.geometry = crearGeometriaTuboOEmpty(descenso3D, 0.014);
 
-      this.descentFloorLine.geometry.dispose();
-      this.descentFloorLine.geometry = new THREE.BufferGeometry().setFromPoints(descensoFloor);
+      this.descentFloorMesh.geometry.dispose();
+      this.descentFloorMesh.geometry = crearGeometriaTuboOEmpty(descensoFloor, 0.011);
 
-      this.ascent3DLine.geometry.dispose();
-      this.ascent3DLine.geometry = new THREE.BufferGeometry().setFromPoints(ascenso3D);
+      this.ascent3DMesh.geometry.dispose();
+      this.ascent3DMesh.geometry = crearGeometriaTuboOEmpty(ascenso3D, 0.013);
 
-      this.ascentFloorLine.geometry.dispose();
-      this.ascentFloorLine.geometry = new THREE.BufferGeometry().setFromPoints(ascensoFloor);
+      this.ascentFloorMesh.geometry.dispose();
+      this.ascentFloorMesh.geometry = crearGeometriaTuboOEmpty(ascensoFloor, 0.01);
     }
 
     // Normal unitaria y plano tangente
@@ -418,10 +415,10 @@ export class DiffGeomVisualRig {
     this.slicePlaneMesh.visible = isContour && state.mostrarPlanoCorte;
     this.active3DLine.visible = isContour;
     this.activeFloorLine.visible = isContour && state.mostrarProyeccionSuelo;
-    this.descent3DLine.visible = showSteepest;
-    this.ascent3DLine.visible = showSteepest;
-    this.descentFloorLine.visible = showSteepest && state.mostrarProyeccionSuelo;
-    this.ascentFloorLine.visible = showSteepest && state.mostrarProyeccionSuelo;
+    this.descent3DMesh.visible = showSteepest;
+    this.ascent3DMesh.visible = showSteepest;
+    this.descentFloorMesh.visible = showSteepest && state.mostrarProyeccionSuelo;
+    this.ascentFloorMesh.visible = showSteepest && state.mostrarProyeccionSuelo;
     this.floorPointMesh.visible = isContour && state.mostrarProyeccionSuelo;
     this.dropLine.visible = isContour && state.mostrarProyeccionSuelo;
     this.gradFloorArrow.visible =
@@ -442,10 +439,12 @@ export class DiffGeomVisualRig {
     this.staticFloorLines.geometry.dispose();
     this.active3DLine.geometry.dispose();
     this.activeFloorLine.geometry.dispose();
-    this.descent3DLine.geometry.dispose();
-    this.descentFloorLine.geometry.dispose();
-    this.ascent3DLine.geometry.dispose();
-    this.ascentFloorLine.geometry.dispose();
+    this.descent3DMesh.geometry.dispose();
+    (this.descent3DMesh.material as THREE.Material).dispose();
+    this.descentFloorMesh.geometry.dispose();
+    this.ascent3DMesh.geometry.dispose();
+    (this.ascent3DMesh.material as THREE.Material).dispose();
+    this.ascentFloorMesh.geometry.dispose();
     this.dropLine.geometry.dispose();
     this.tangentPlaneMesh.geometry.dispose();
     this.osculatingPlaneMesh.geometry.dispose();
