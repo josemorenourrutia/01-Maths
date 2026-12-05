@@ -508,26 +508,26 @@ export function calcularLineasMaximoDescenso(
   ascenso3D: THREE.Vector3[];
   ascensoFloor: THREE.Vector3[];
 } {
-  const D = DOMAIN_MAX * 0.92;
-  const h = 0.03;
-  const maxSteps = 420;
-
   const isExplicit =
     tipo === 'paraboloide_exp' ||
     tipo === 'silla_montar' ||
     tipo === 'gaussiana' ||
     tipo === 'ondas_sin_cos';
 
-  // Campo unitario tangente en dirección de MÁXIMO DESCENSO (z decreciente)
+  // Coincide exactamente con los límites de construirMallaSuperficieAnalisis
+  const D_XY = isExplicit ? DOMAIN_MAX * 0.92 : DOMAIN_MAX * 0.95;
+  const D_Z = DOMAIN_MAX;
+  const h = 0.025;
+  const maxSteps = 900;
+
   const campoDescensoUnitario = (x: number, y: number, z: number): Pt3 | null => {
     const [gx, gy, gz] = evalGradienteF(tipo, param, x, y, z);
     const gLen = Math.hypot(gx, gy, gz);
-    if (gLen < 1e-7) return null;
+    if (gLen < 1e-8) return null;
 
     if (isExplicit) {
-      // evalGradienteF devuelve [∂f/∂x, ∂f/∂y, 1] para superficies explícitas
       const g2D = Math.hypot(gx, gy);
-      if (g2D < 1e-6) return null;
+      if (g2D < 1e-7) return null;
       const dx = -gx / g2D;
       const dy = -gy / g2D;
       const dz = -g2D;
@@ -535,7 +535,6 @@ export function calcularLineasMaximoDescenso(
       return [dx / norm, dy / norm, dz / norm];
     }
 
-    // Proyección de -e_z sobre el plano tangente a F(x,y,z)=0
     const nx = gx / gLen;
     const ny = gy / gLen;
     const nz = gz / gLen;
@@ -543,7 +542,7 @@ export function calcularLineasMaximoDescenso(
     const ty = nz * ny;
     const tz = nz * nz - 1;
     const tLen = Math.hypot(tx, ty, tz);
-    if (tLen < 1e-6) return null;
+    if (tLen < 1e-7) return null;
     return [tx / tLen, ty / tLen, tz / tLen];
   };
 
@@ -551,8 +550,8 @@ export function calcularLineasMaximoDescenso(
     if (isExplicit) {
       const zExact = THREE.MathUtils.clamp(
         evalSuperficieF(tipo, param, x, y, 0),
-        -DOMAIN_MAX,
-        DOMAIN_MAX
+        -D_Z,
+        D_Z
       );
       return [x, y, zExact];
     }
@@ -572,26 +571,24 @@ export function calcularLineasMaximoDescenso(
     return [px, py, pz];
   };
 
-  // Recorta el segmento (x0,y0,z0) -> (x1,y1,z1) contra el cubo [-lim, lim]^3
   const recortarAlDominio = (
     x0: number,
     y0: number,
     z0: number,
     x1: number,
     y1: number,
-    z1: number,
-    lim: number
+    z1: number
   ): Pt3 => {
     let tMin = 1.0;
-    const checkAxis = (a0: number, a1: number) => {
+    const checkAxis = (a0: number, a1: number, lim: number) => {
       const da = a1 - a0;
       if (Math.abs(da) < 1e-12) return;
       if (a1 > lim) tMin = Math.min(tMin, (lim - a0) / da);
       else if (a1 < -lim) tMin = Math.min(tMin, (-lim - a0) / da);
     };
-    checkAxis(x0, x1);
-    checkAxis(y0, y1);
-    checkAxis(z0, z1);
+    checkAxis(x0, x1, D_XY);
+    checkAxis(y0, y1, D_XY);
+    checkAxis(z0, z1, D_Z);
     tMin = THREE.MathUtils.clamp(tMin, 0, 1);
     return [x0 + tMin * (x1 - x0), y0 + tMin * (y1 - y0), z0 + tMin * (z1 - z0)];
   };
@@ -638,26 +635,26 @@ export function calcularLineasMaximoDescenso(
       const ny = y + (h / 6) * signo * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1]);
       const nz = z + (h / 6) * signo * (k1[2] + 2 * k2[2] + 2 * k3[2] + k4[2]);
 
-      // Si sale del dominio [-D, D]^3, proyecta exactamente hasta el borde antes de terminar
-      if (Math.abs(nx) > D || Math.abs(ny) > D || Math.abs(nz) > D) {
-        const [bx, by, bz] = recortarAlDominio(x, y, z, nx, ny, nz, D);
+      if (Math.abs(nx) > D_XY || Math.abs(ny) > D_XY || Math.abs(nz) > D_Z) {
+        const [bx, by, bz] = recortarAlDominio(x, y, z, nx, ny, nz);
         const [px, py, pz] = proyectarSobreSuperficie(bx, by, bz);
         pushPt(px, py, pz);
         break;
       }
 
-      // En superficies explícitas recortadas en altura (±DOMAIN_MAX), detener al tocar el techo/suelo de recorte
       if (isExplicit) {
         const zRaw = evalSuperficieF(tipo, param, nx, ny, 0);
-        if (Math.abs(zRaw) > DOMAIN_MAX) {
-          const [px, py, pz] = proyectarSobreSuperficie(nx, ny, nz);
-          pushPt(px, py, pz);
+        if (Math.abs(zRaw) > D_Z) {
+          const zLim = zRaw > 0 ? D_Z : -D_Z;
+          const denom = zRaw - z;
+          const t = Math.abs(denom) > 1e-12 ? THREE.MathUtils.clamp((zLim - z) / denom, 0, 1) : 1;
+          pushPt(x + t * (nx - x), y + t * (ny - y), zLim);
           break;
         }
       }
 
       const [px, py, pz] = proyectarSobreSuperficie(nx, ny, nz);
-      if (Math.hypot(px - x, py - y, pz - z) < 1e-5) break;
+      if (Math.hypot(px - x, py - y, pz - z) < 1e-6) break;
 
       x = px;
       y = py;
