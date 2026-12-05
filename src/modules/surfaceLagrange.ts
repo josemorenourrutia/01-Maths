@@ -99,7 +99,7 @@ export function resolverLagrange3D(
   const Lzz = nerdamer.diff(Lz, 'z');
 
   const fmt = (e: ReturnType<typeof nerdamer>) =>
-    exprToTeX(e).replace(/lambda/g, '\\lambda');
+    exprToTeX(e).replace(/(?<!\\)\blambda\b/g, '\\lambda');
 
   if (lagrangeEl) {
     renderLatex(
