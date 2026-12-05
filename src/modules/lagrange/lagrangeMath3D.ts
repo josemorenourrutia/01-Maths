@@ -6,16 +6,25 @@ export type Lagrange3DPresetId =
   | 'bola_interior_frontera'
   | 'dos_superficies_cilindro_plano'
   | 'caja_compacta_3d'
+  | 'desigualdad_1g'
+  | 'desigualdad_2g'
   | 'personalizado_3d';
 
-export type TipoRegion3D = 'solida_3d' | 'superficie_1g' | 'curva_2g';
+export type TipoRegion3D =
+  | 'solida_3d'
+  | 'superficie_1g'
+  | 'curva_2g'
+  | 'desigualdad_1g'
+  | 'desigualdad_2g';
 
 export type TipoRegionCustom3D =
   | 'esfera'
   | 'elipsoide'
   | 'caja'
   | 'implicita_1g'
-  | 'interseccion_2g';
+  | 'interseccion_2g'
+  | 'desigualdad_1g'
+  | 'desigualdad_2g';
 
 export interface ConfigProblemaPersonalizado3D {
   exprF: string;
@@ -37,6 +46,7 @@ export interface ConfigProblemaPersonalizado3D {
 export type OrigenCandidato3D =
   | 'interior_3d'
   | 'superficie_lagrange'
+  | 'superficie_g2'
   | 'curva_2_multiplicadores'
   | 'arista_3d'
   | 'vertice_3d';
@@ -146,6 +156,35 @@ export const PROBLEMAS_LAGRANGE_3D: Record<
     g1: (x, y, z) => Math.max(Math.abs(x), Math.abs(y), Math.abs(z)) - 1.1,
     boxXYZ: 1.45,
     cajaBounds: [-1.1, 1.1, -1.1, 1.1, -1.1, 1.1]
+  },
+
+  desigualdad_1g: {
+    id: 'desigualdad_1g',
+    titulo: '5. Desigualdad 1 restricción: g₁(x,y,z) ≤ 0 (KKT)',
+    tipo: 'desigualdad_1g',
+    latexObjetivo: 'f(x, y, z) = (x - 0.5)^2 + (y + 0.3)^2 + z^2',
+    latexRestriccion: 'g_1(x, y, z) = x^2 + y^2 + z^2 - 1 \\le 0',
+    latexCondicion: '\\nabla f = \\lambda_1 \\nabla g_1, \\quad g_1 \\le 0, \\quad \\lambda_1 g_1 = 0',
+    notaPedagogica:
+      'En KKT con g₁ ≤ 0, el mínimo está en el interior (0.5, -0.3, 0) con λ₁ = 0 (restricción inactiva), mientras que el máximo ocurre en la frontera g₁ = 0 con λ₁ ≠ 0 (restricción activa).',
+    f: (x, y, z) => (x - 0.5) ** 2 + (y + 0.3) ** 2 + z * z,
+    g1: (x, y, z) => x * x + y * y + z * z - 1,
+    boxXYZ: 1.45
+  },
+
+  desigualdad_2g: {
+    id: 'desigualdad_2g',
+    titulo: '6. Desigualdades 2 restricciones: g₁ ≤ 0 ∧ g₂ ≤ 0 (KKT)',
+    tipo: 'desigualdad_2g',
+    latexObjetivo: 'f(x, y, z) = x + y + 2z',
+    latexRestriccion: 'g_1: x^2 + y^2 - 1 \\le 0, \\quad g_2: x + y + z - 1 \\le 0',
+    latexCondicion: '\\nabla f = \\lambda_1 \\nabla g_1 + \\lambda_2 \\nabla g_2, \\quad \\lambda_i g_i = 0',
+    notaPedagogica:
+      'Dominio factible: cilindro sólido cortado por el semiespacio x + y + z ≤ 1. Se evalúan el interior, cada frontera activa por separado (g₁=0 o g₂=0) y la curva de intersección (g₁=0 ∧ g₂=0).',
+    f: (x, y, z) => x + y + 2 * z,
+    g1: (x, y, _z) => x * x + y * y - 1,
+    g2: (x, y, z) => x + y + z - 1,
+    boxXYZ: 1.65
   }
 };
 
@@ -459,27 +498,35 @@ export function construirProblemaPersonalizado3D(
     };
   }
 
-  if (cfg.tipoRegion === 'interseccion_2g') {
+  if (cfg.tipoRegion === 'interseccion_2g' || cfg.tipoRegion === 'desigualdad_2g') {
     const compG1 = compilarExpresion3D(cfg.exprG1, true);
     if (!compG1.ok || !compG1.fn) {
-      return { ok: false, error: `En g₁(x, y, z) = 0: ${compG1.error}` };
+      return { ok: false, error: `En g₁(x, y, z): ${compG1.error}` };
     }
     const compG2 = compilarExpresion3D(cfg.exprG2, true);
     if (!compG2.ok || !compG2.fn) {
-      return { ok: false, error: `En g₂(x, y, z) = 0: ${compG2.error}` };
+      return { ok: false, error: `En g₂(x, y, z): ${compG2.error}` };
     }
 
+    const esDesig = cfg.tipoRegion === 'desigualdad_2g';
     return {
       ok: true,
       problema: {
         id: 'personalizado_3d',
-        titulo: 'Personalizado 3D (2 restricciones)',
-        tipo: 'curva_2g',
+        titulo: esDesig
+          ? 'Personalizado 3D (2 desigualdades KKT)'
+          : 'Personalizado 3D (2 igualdades)',
+        tipo: esDesig ? 'desigualdad_2g' : 'curva_2g',
         latexObjetivo: `f(x, y, z) = ${cfg.exprF}`,
-        latexRestriccion: `g_1: ${cfg.exprG1} = 0, \\quad g_2: ${cfg.exprG2} = 0`,
-        latexCondicion: '\\nabla f = \\lambda_1 \\nabla g_1 + \\lambda_2 \\nabla g_2',
-        notaPedagogica:
-          'Dos restricciones de igualdad en ℝ³ definen una curva de intersección: en los extremos, ∇f es combinación lineal de ∇g₁ y ∇g₂.',
+        latexRestriccion: esDesig
+          ? `g_1: ${cfg.exprG1} \\le 0, \\quad g_2: ${cfg.exprG2} \\le 0`
+          : `g_1: ${cfg.exprG1} = 0, \\quad g_2: ${cfg.exprG2} = 0`,
+        latexCondicion: esDesig
+          ? '\\nabla f = \\lambda_1 \\nabla g_1 + \\lambda_2 \\nabla g_2, \\quad \\lambda_i g_i = 0'
+          : '\\nabla f = \\lambda_1 \\nabla g_1 + \\lambda_2 \\nabla g_2',
+        notaPedagogica: esDesig
+          ? 'Condiciones KKT con dos desigualdades g₁ ≤ 0 y g₂ ≤ 0: se analizan interior, frontera g₁=0, frontera g₂=0 y la curva de intersección g₁=0 ∧ g₂=0.'
+          : 'Dos restricciones de igualdad en ℝ³ definen una curva de intersección: en los extremos, ∇f es combinación lineal de ∇g₁ y ∇g₂.',
         f,
         g1: compG1.fn,
         g2: compG2.fn,
@@ -490,20 +537,28 @@ export function construirProblemaPersonalizado3D(
 
   const compG = compilarExpresion3D(cfg.exprG1, true);
   if (!compG.ok || !compG.fn) {
-    return { ok: false, error: `En g(x, y, z) = 0: ${compG.error}` };
+    return { ok: false, error: `En g(x, y, z): ${compG.error}` };
   }
 
+  const esDesig1 = cfg.tipoRegion === 'desigualdad_1g';
   return {
     ok: true,
     problema: {
       id: 'personalizado_3d',
-      titulo: 'Personalizado 3D (Superficie g = 0)',
-      tipo: 'superficie_1g',
+      titulo: esDesig1
+        ? 'Personalizado 3D (Desigualdad g ≤ 0)'
+        : 'Personalizado 3D (Superficie g = 0)',
+      tipo: esDesig1 ? 'desigualdad_1g' : 'superficie_1g',
       latexObjetivo: `f(x, y, z) = ${cfg.exprF}`,
-      latexRestriccion: `g(x, y, z) : ${cfg.exprG1.includes('=') ? cfg.exprG1 : `${cfg.exprG1} = 0`}`,
-      latexCondicion: '\\nabla f = \\lambda \\nabla g, \\quad g(x, y, z) = 0',
-      notaPedagogica:
-        'Multiplicadores de Lagrange sobre superficie implícita g(x,y,z)=0: la superficie de nivel de f es tangente a g=0 en los puntos críticos.',
+      latexRestriccion: esDesig1
+        ? `g_1(x, y, z) : ${cfg.exprG1} \\le 0`
+        : `g(x, y, z) : ${cfg.exprG1.includes('=') ? cfg.exprG1 : `${cfg.exprG1} = 0`}`,
+      latexCondicion: esDesig1
+        ? '\\nabla f = \\lambda_1 \\nabla g_1, \\quad g_1 \\le 0, \\quad \\lambda_1 g_1 = 0'
+        : '\\nabla f = \\lambda \\nabla g, \\quad g(x, y, z) = 0',
+      notaPedagogica: esDesig1
+        ? 'Condiciones KKT con g₁(x,y,z) ≤ 0: evalúa críticos interiores (λ₁ = 0) y puntos en la frontera g₁ = 0 (λ₁ ≠ 0).'
+        : 'Multiplicadores de Lagrange sobre superficie implícita g(x,y,z)=0: la superficie de nivel de f es tangente a g=0 en los puntos críticos.',
       f,
       g1: compG.fn,
       boxXYZ: 1.75
@@ -548,6 +603,7 @@ export function resolverProblemaOptimizacion3D(
                   valorF: problema.f(rx, ry, rz),
                   origen: 'interior_3d',
                   rol,
+                  lambda1: 0,
                   hessianaInfo: info
                 });
               }
@@ -557,9 +613,8 @@ export function resolverProblemaOptimizacion3D(
       }
     }
 
-    // 1b. 6 Caras (2D): fijar una coordenada y anular las otras 2 derivadas parciales
-    const carasX = [x0, x1];
-    for (const cxVal of carasX) {
+    // 1b. 6 Caras (2D)
+    for (const cxVal of [x0, x1]) {
       for (const sy of [0.25, 0.75]) {
         for (const sz of [0.25, 0.75]) {
           const sol = newtonND(
@@ -652,7 +707,7 @@ export function resolverProblemaOptimizacion3D(
       }
     }
 
-    // 1c. 12 Aristas (1D): fijar 2 coordenadas y anular la derivada restante
+    // 1c. 12 Aristas (1D)
     for (const cy of [y0, y1]) {
       for (const cz of [z0, z1]) {
         const sol = newtonND(([x]) => [gradiente3D(problema.f, x, cy, cz)[0]], [0.5 * (x0 + x1)]);
@@ -724,8 +779,15 @@ export function resolverProblemaOptimizacion3D(
       }
     }
   } else {
-    // 2. Interior 3D para regiones sólidas suaves (g1 < 0)
-    if (problema.tipo === 'solida_3d') {
+    const admiteInterior =
+      problema.tipo === 'solida_3d' ||
+      problema.tipo === 'desigualdad_1g' ||
+      problema.tipo === 'desigualdad_2g';
+
+    const esDosDesigualdades = problema.tipo === 'desigualdad_2g' && Boolean(problema.g2);
+
+    // 2. Interior estricto 3D (g1 < 0, y g2 < 0 si hay 2 desigualdades): λ1 = λ2 = 0
+    if (admiteInterior) {
       const N = 4;
       for (let iz = 0; iz <= N; iz++) {
         const z0 = -L + (2 * L * iz) / N;
@@ -734,6 +796,7 @@ export function resolverProblemaOptimizacion3D(
           for (let ix = 0; ix <= N; ix++) {
             const x0 = -L + (2 * L * ix) / N;
             if (problema.g1(x0, y0, z0) >= 0) continue;
+            if (esDosDesigualdades && problema.g2 && problema.g2(x0, y0, z0) >= 0) continue;
 
             const sol = newtonND(
               ([x, y, z]) => gradiente3D(problema.f, x, y, z),
@@ -741,11 +804,14 @@ export function resolverProblemaOptimizacion3D(
             );
             if (sol) {
               const [rx, ry, rz] = sol.map(limpiarCero);
+              const cumpleG1 = problema.g1(rx, ry, rz) < -1e-4;
+              const cumpleG2 = !esDosDesigualdades || !problema.g2 || problema.g2(rx, ry, rz) < -1e-4;
               if (
                 Math.abs(rx) <= L &&
                 Math.abs(ry) <= L &&
                 Math.abs(rz) <= L &&
-                problema.g1(rx, ry, rz) < -1e-4 &&
+                cumpleG1 &&
+                cumpleG2 &&
                 !yaExiste(rx, ry, rz)
               ) {
                 const H = hessiana3D(problema.f, rx, ry, rz);
@@ -758,6 +824,8 @@ export function resolverProblemaOptimizacion3D(
                   valorF: problema.f(rx, ry, rz),
                   origen: 'interior_3d',
                   rol,
+                  lambda1: 0,
+                  lambda2: esDosDesigualdades ? 0 : undefined,
                   hessianaInfo: info
                 });
               }
@@ -767,8 +835,8 @@ export function resolverProblemaOptimizacion3D(
       }
     }
 
-    // 3. Dos restricciones: ∇f = λ₁∇g₁ + λ₂∇g₂, g₁ = 0, g₂ = 0 (sistema 5x5)
-    if (problema.tipo === 'curva_2g' && problema.g2) {
+    // 3. Dos restricciones activas simultáneamente: g1 = 0 ∧ g2 = 0 (curva_2g o desigualdad_2g)
+    if ((problema.tipo === 'curva_2g' || problema.tipo === 'desigualdad_2g') && problema.g2) {
       const g2 = problema.g2;
       const N = 5;
       for (let iz = 0; iz <= N; iz++) {
@@ -820,8 +888,10 @@ export function resolverProblemaOptimizacion3D(
           }
         }
       }
-    } else {
-      // 4. Una restricción g₁(x, y, z) = 0: sistema 4x4 (∇f - λ∇g₁ = 0, g₁ = 0)
+    }
+
+    // 4. Frontera g1 = 0 activa (en superficie_1g, solida_3d, desigualdad_1g y desigualdad_2g con g2 <= 0)
+    if (problema.tipo !== 'curva_2g') {
       const N = 5;
       for (let iz = 0; iz <= N; iz++) {
         const z0 = -L + (2 * L * iz) / N;
@@ -856,10 +926,12 @@ export function resolverProblemaOptimizacion3D(
               const rx = limpiarCero(sol[0]);
               const ry = limpiarCero(sol[1]);
               const rz = limpiarCero(sol[2]);
+              const cumpleG2 = !esDosDesigualdades || !problema.g2 || problema.g2(rx, ry, rz) <= 1e-4;
               if (
                 Math.abs(rx) <= L * 1.1 &&
                 Math.abs(ry) <= L * 1.1 &&
                 Math.abs(rz) <= L * 1.1 &&
+                cumpleG2 &&
                 !yaExiste(rx, ry, rz)
               ) {
                 candidatos.push({
@@ -870,7 +942,71 @@ export function resolverProblemaOptimizacion3D(
                   valorF: problema.f(rx, ry, rz),
                   origen: 'superficie_lagrange',
                   rol: 'CANDIDATO',
-                  lambda1: sol[3]
+                  lambda1: sol[3],
+                  lambda2: esDosDesigualdades ? 0 : undefined
+                });
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // 5. Frontera g2 = 0 activa por separado (solo en desigualdad_2g con g1 <= 0)
+    if (esDosDesigualdades && problema.g2) {
+      const g2 = problema.g2;
+      const N = 5;
+      for (let iz = 0; iz <= N; iz++) {
+        const z0 = -L + (2 * L * iz) / N;
+        for (let iy = 0; iy <= N; iy++) {
+          const y0 = -L + (2 * L * iy) / N;
+          for (let ix = 0; ix <= N; ix++) {
+            const x0 = -L + (2 * L * ix) / N;
+
+            const gf0 = gradiente3D(problema.f, x0, y0, z0);
+            const gg0 = gradiente3D(g2, x0, y0, z0);
+            const ggNorm2 = gg0[0] * gg0[0] + gg0[1] * gg0[1] + gg0[2] * gg0[2];
+            const lamInit =
+              ggNorm2 > 1e-6
+                ? (gf0[0] * gg0[0] + gf0[1] * gg0[1] + gf0[2] * gg0[2]) / ggNorm2
+                : 0.5;
+
+            const sol = newtonND(
+              ([x, y, z, lam2]) => {
+                const gf = gradiente3D(problema.f, x, y, z);
+                const gg = gradiente3D(g2, x, y, z);
+                return [
+                  gf[0] - lam2 * gg[0],
+                  gf[1] - lam2 * gg[1],
+                  gf[2] - lam2 * gg[2],
+                  g2(x, y, z)
+                ];
+              },
+              [x0, y0, z0, lamInit]
+            );
+
+            if (sol) {
+              const rx = limpiarCero(sol[0]);
+              const ry = limpiarCero(sol[1]);
+              const rz = limpiarCero(sol[2]);
+              const cumpleG1 = problema.g1(rx, ry, rz) <= 1e-4;
+              if (
+                Math.abs(rx) <= L * 1.1 &&
+                Math.abs(ry) <= L * 1.1 &&
+                Math.abs(rz) <= L * 1.1 &&
+                cumpleG1 &&
+                !yaExiste(rx, ry, rz)
+              ) {
+                candidatos.push({
+                  id: `lagg2_${candidatos.length + 1}`,
+                  x: rx,
+                  y: ry,
+                  z: rz,
+                  valorF: problema.f(rx, ry, rz),
+                  origen: 'superficie_g2',
+                  rol: 'CANDIDATO',
+                  lambda1: 0,
+                  lambda2: sol[3]
                 });
               }
             }

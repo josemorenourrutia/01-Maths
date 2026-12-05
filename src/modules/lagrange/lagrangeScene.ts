@@ -9,22 +9,90 @@ import {
   type ResultadoOptimizacionCompleto
 } from './lagrangeMath';
 
-function crearGeometriaTuboSegura(
+function crearGeometriaTuboFrontera(
   pts: THREE.Vector3[],
   radius: number,
-  closed = false
+  maxJumpSq = 0.2
 ): THREE.BufferGeometry | null {
   if (pts.length < 2) return null;
-  const clean: THREE.Vector3[] = [pts[0]];
+
+  // Separar en ramas continuas si la frontera implícita tiene varias componentes
+  const ramas: THREE.Vector3[][] = [];
+  let actual: THREE.Vector3[] = [pts[0]];
+
   for (let i = 1; i < pts.length; i++) {
-    if (pts[i].distanceToSquared(clean[clean.length - 1]) > 1e-7) {
-      clean.push(pts[i]);
+    const d2 = pts[i].distanceToSquared(actual[actual.length - 1]);
+    if (d2 > maxJumpSq) {
+      if (actual.length >= 2) ramas.push(actual);
+      actual = [pts[i]];
+    } else if (d2 > 1e-8) {
+      actual.push(pts[i]);
     }
   }
-  if (clean.length < 2) return null;
-  const curve = new THREE.CatmullRomCurve3(clean, closed, 'catmullrom', 0);
-  const segs = Math.min(280, Math.max(24, clean.length));
-  return new THREE.TubeGeometry(curve, segs, radius, 8, closed);
+  if (actual.length >= 2) ramas.push(actual);
+  if (ramas.length === 0) return null;
+
+  const geos: THREE.BufferGeometry[] = [];
+  for (const rama of ramas) {
+    // Detectar cierre real por proximidad entre extremos (funciona incluso con esquinas en tEspeciales)
+    const esCerrada =
+      rama.length > 3 && rama[0].distanceToSquared(rama[rama.length - 1]) < 1e-3;
+    if (esCerrada) {
+      rama[rama.length - 1].copy(rama[0]);
+    }
+
+    // Tramos lineales exactos para preservar vértices vivos en polígonos e intersecciones g1 = g2 = 0
+    const path = new THREE.CurvePath<THREE.Vector3>();
+    for (let i = 0; i < rama.length - 1; i++) {
+      if (rama[i].distanceToSquared(rama[i + 1]) > 1e-9) {
+        path.add(new THREE.LineCurve3(rama[i], rama[i + 1]));
+      }
+    }
+    if (path.curves.length === 0) continue;
+
+    const segs = Math.min(360, Math.max(32, path.curves.length));
+    geos.push(new THREE.TubeGeometry(path, segs, radius, 8, esCerrada));
+  }
+
+  if (geos.length === 0) return null;
+  if (geos.length === 1) return geos[0];
+
+  // Combinar múltiples ramas en un único BufferGeometry
+  let totalVerts = 0;
+  let totalIdx = 0;
+  for (const g of geos) {
+    totalVerts += g.attributes.position.count;
+    totalIdx += g.index ? g.index.count : 0;
+  }
+
+  const posArr = new Float32Array(totalVerts * 3);
+  const normArr = new Float32Array(totalVerts * 3);
+  const idxArr = new Uint32Array(totalIdx);
+
+  let vOffset = 0;
+  let iOffset = 0;
+  for (const g of geos) {
+    const p = g.attributes.position as THREE.BufferAttribute;
+    const n = g.attributes.normal as THREE.BufferAttribute;
+    posArr.set(p.array as Float32Array, vOffset * 3);
+    if (n) normArr.set(n.array as Float32Array, vOffset * 3);
+
+    if (g.index) {
+      const idx = g.index.array;
+      for (let k = 0; k < idx.length; k++) {
+        idxArr[iOffset + k] = idx[k] + vOffset;
+      }
+      iOffset += idx.length;
+    }
+    vOffset += p.count;
+    g.dispose();
+  }
+
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+  merged.setAttribute('normal', new THREE.BufferAttribute(normArr, 3));
+  merged.setIndex(new THREE.BufferAttribute(idxArr, 1));
+  return merged;
 }
 
 function tieneVertices(geo: THREE.BufferGeometry): boolean {
@@ -39,9 +107,9 @@ function tieneVertices(geo: THREE.BufferGeometry): boolean {
  */
 function construirSuperficieRecortadaPorRestriccion(
   problema: DefinicionProblemaLagrange,
-  res = 104
+  res = 108
 ): THREE.BufferGeometry {
-  const L = problema.boxXY;
+  const L = Math.max(problema.boxXY, DOMAIN_MAX * 0.95);
   const stride = res + 1;
 
   const xGrid = new Float32Array(stride * stride);
@@ -181,12 +249,12 @@ function construirSuperficieRecortadaPorRestriccion(
 function construirRegionAdmisibleEnSuelo(
   problema: DefinicionProblemaLagrange,
   yRegionFloor: number,
-  res = 104
+  res = 108
 ): THREE.BufferGeometry {
   const geo = new THREE.BufferGeometry();
   if (problema.tipo === 'igualdad_1d') return geo;
 
-  const L = problema.boxXY;
+  const L = Math.max(problema.boxXY, DOMAIN_MAX * 0.95);
   const stride = res + 1;
   const gGrid = new Float32Array(stride * stride);
 
@@ -416,8 +484,8 @@ export class LagrangeVisualRig {
     this.probeGroup.add(this.probe3DMesh, this.probeFloorMesh);
 
     const dropGeo = new THREE.BufferGeometry().setFromPoints([
-      new THREE.Vector3(),
-      new THREE.Vector3()
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(0, -1, 0)
     ]);
     this.probeDropLine = new THREE.Line(
       dropGeo,
@@ -429,6 +497,7 @@ export class LagrangeVisualRig {
         opacity: 0.75
       })
     );
+    this.probeDropLine.computeLineDistances();
     this.probeGroup.add(this.probeDropLine);
 
     const ringGeo = new THREE.RingGeometry(0.075, 0.115, 32);
@@ -472,18 +541,18 @@ export class LagrangeVisualRig {
 
     // 1. Superficie z = f(x, y) sin dientes de sierra
     this.surfaceMesh.geometry.dispose();
-    const surfGeo = construirSuperficieRecortadaPorRestriccion(problema, 104);
+    const surfGeo = construirSuperficieRecortadaPorRestriccion(problema, 108);
     this.surfaceMesh.geometry = surfGeo;
     this.surfaceMesh.visible = true;
 
     // 1b. Región admisible D en el plano del suelo (g(x, y) <= 0)
     this.feasibleRegionFloorMesh.geometry.dispose();
-    const regGeo = construirRegionAdmisibleEnSuelo(problema, this.yFloor + 0.012, 104);
+    const regGeo = construirRegionAdmisibleEnSuelo(problema, this.yFloor + 0.012, 108);
     this.feasibleRegionFloorMesh.geometry = regGeo;
     this.feasibleRegionFloorMesh.visible = tieneVertices(regGeo);
 
     // 2. Curva frontera γ(t) en 3D y proyectada en el suelo
-    const bSamples = 240;
+    const bSamples = 320;
     const pts3D: THREE.Vector3[] = [];
     const ptsFloor: THREE.Vector3[] = [];
     const yBoundFloor = this.yFloor + 0.032;
@@ -497,15 +566,14 @@ export class LagrangeVisualRig {
       ptsFloor.push(new THREE.Vector3(tx, yBoundFloor, tz));
     }
 
-    const closed = problema.tEspeciales.length === 0 || problema.id === 'interseccion_fronteras';
     this.boundary3DMesh.geometry.dispose();
     this.boundary3DMesh.geometry =
-      crearGeometriaTuboSegura(pts3D, 0.016, closed) ?? new THREE.BufferGeometry();
+      crearGeometriaTuboFrontera(pts3D, 0.016) ?? new THREE.BufferGeometry();
     this.boundary3DMesh.visible = tieneVertices(this.boundary3DMesh.geometry);
 
     this.boundaryFloorMesh.geometry.dispose();
     this.boundaryFloorMesh.geometry =
-      crearGeometriaTuboSegura(ptsFloor, 0.013, closed) ?? new THREE.BufferGeometry();
+      crearGeometriaTuboFrontera(ptsFloor, 0.013) ?? new THREE.BufferGeometry();
     this.boundaryFloorMesh.visible = tieneVertices(this.boundaryFloorMesh.geometry);
 
     // 3. Curvas de nivel f(x, y) = c en el suelo

@@ -376,7 +376,7 @@ function parametrizarCurvaImplicita2D(
   tIntersecciones?: number[];
   error?: string;
 } {
-  const N = 96;
+  const N = 128;
   const step = (2 * box) / N;
   const grid = new Float32Array((N + 1) * (N + 1));
 
@@ -446,91 +446,147 @@ function parametrizarCurvaImplicita2D(
   }
 
   const used = new Uint8Array(segments.length);
-  const chain: [number, number][] = [segments[0][0], segments[0][1]];
-  used[0] = 1;
-  const tol = step * 0.48;
+  const tol = step * 0.85;
+  const chains: [number, number][][] = [];
 
-  let extended = true;
-  while (extended) {
-    extended = false;
-    const head = chain[0];
-    const tail = chain[chain.length - 1];
+  for (let startIdx = 0; startIdx < segments.length; startIdx++) {
+    if (used[startIdx]) continue;
+    used[startIdx] = 1;
+    const ch: [number, number][] = [segments[startIdx][0], segments[startIdx][1]];
 
-    for (let i = 0; i < segments.length; i++) {
-      if (used[i]) continue;
-      const [a, b] = segments[i];
+    let extended = true;
+    while (extended) {
+      extended = false;
+      const head = ch[0];
+      const tail = ch[ch.length - 1];
 
-      if (Math.hypot(a[0] - tail[0], a[1] - tail[1]) < tol) {
-        chain.push(b);
-        used[i] = 1;
-        extended = true;
-      } else if (Math.hypot(b[0] - tail[0], b[1] - tail[1]) < tol) {
-        chain.push(a);
-        used[i] = 1;
-        extended = true;
-      } else if (Math.hypot(b[0] - head[0], b[1] - head[1]) < tol) {
-        chain.unshift(a);
-        used[i] = 1;
-        extended = true;
-      } else if (Math.hypot(a[0] - head[0], a[1] - head[1]) < tol) {
-        chain.unshift(b);
-        used[i] = 1;
-        extended = true;
+      for (let i = 0; i < segments.length; i++) {
+        if (used[i]) continue;
+        const [a, b] = segments[i];
+
+        if (Math.hypot(a[0] - tail[0], a[1] - tail[1]) < tol) {
+          ch.push(b);
+          used[i] = 1;
+          extended = true;
+        } else if (Math.hypot(b[0] - tail[0], b[1] - tail[1]) < tol) {
+          ch.push(a);
+          used[i] = 1;
+          extended = true;
+        } else if (Math.hypot(b[0] - head[0], b[1] - head[1]) < tol) {
+          ch.unshift(a);
+          used[i] = 1;
+          extended = true;
+        } else if (Math.hypot(a[0] - head[0], a[1] - head[1]) < tol) {
+          ch.unshift(b);
+          used[i] = 1;
+          extended = true;
+        }
       }
     }
+    chains.push(ch);
   }
 
-  const closed =
-    Math.hypot(
-      chain[0][0] - chain[chain.length - 1][0],
-      chain[0][1] - chain[chain.length - 1][1]
-    ) <
-    tol * 1.5;
-
-  if (closed) {
-    chain.push([chain[0][0], chain[0][1]]);
+  // Filtrar cadenas válidas (descartar micro-artefactos aislados de 1-2 segmentos)
+  const validChains = chains.filter((ch) => ch.length >= 4);
+  if (validChains.length === 0) {
+    return {
+      ok: false,
+      error: `La frontera g(x, y) = 0 es demasiado pequeña o degenerada en [-${box.toFixed(1)}, ${box.toFixed(1)}]².`
+    };
   }
 
-  const cumLen: number[] = [0];
-  for (let i = 1; i < chain.length; i++) {
-    const d = Math.hypot(chain[i][0] - chain[i - 1][0], chain[i][1] - chain[i - 1][1]);
-    cumLen.push(cumLen[i - 1] + d);
+  // Ordenar por longitud de arco para priorizar la frontera principal
+  validChains.sort((a, b) => b.length - a.length);
+
+  // Construir tramos individuales (sin unir ramas desconectadas con segmentos rectos falsos)
+  type BranchData = {
+    pts: [number, number][];
+    cumLen: number[];
+    len: number;
+    closed: boolean;
+  };
+
+  const branches: BranchData[] = validChains.map((raw) => {
+    const pts = [...raw];
+    const closed =
+      Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) <
+      tol * 1.6;
+    if (closed) {
+      pts.push([pts[0][0], pts[0][1]]);
+    }
+    const cumLen: number[] = [0];
+    for (let i = 1; i < pts.length; i++) {
+      const d = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+      cumLen.push(cumLen[i - 1] + d);
+    }
+    return {
+      pts,
+      cumLen,
+      len: cumLen[cumLen.length - 1] || 1,
+      closed
+    };
+  });
+
+  const totalLen = branches.reduce((acc, b) => acc + b.len, 0) || 1;
+  const branchOffsets: number[] = [];
+  let accum = 0;
+  for (const b of branches) {
+    branchOffsets.push(accum);
+    accum += b.len;
   }
-  const totalLen = cumLen[cumLen.length - 1] || 1;
 
   // Localizar parámetros t correspondientes a las intersecciones g1 = 0 ∩ g2 = 0
   const tIntersecciones: number[] = [];
   for (const [ix, iy] of interseccionesObjetivo) {
-    let bestIdx = 0;
+    let bestT = 0;
     let bestDist = Infinity;
-    for (let i = 0; i < chain.length; i++) {
-      const d = Math.hypot(chain[i][0] - ix, chain[i][1] - iy);
-      if (d < bestDist) {
-        bestDist = d;
-        bestIdx = i;
+    for (let bIdx = 0; bIdx < branches.length; bIdx++) {
+      const br = branches[bIdx];
+      for (let i = 0; i < br.pts.length; i++) {
+        const d = Math.hypot(br.pts[i][0] - ix, br.pts[i][1] - iy);
+        if (d < bestDist) {
+          bestDist = d;
+          bestT = (branchOffsets[bIdx] + br.cumLen[i]) / totalLen;
+        }
       }
     }
-    if (bestDist < step * 1.8) {
-      const tCand = cumLen[bestIdx] / totalLen;
-      if (!tIntersecciones.some((tPrev) => Math.abs(tPrev - tCand) < 1e-2)) {
-        tIntersecciones.push(tCand);
+    if (bestDist < step * 2.5) {
+      if (!tIntersecciones.some((tPrev) => Math.abs(tPrev - bestT) < 1e-2)) {
+        tIntersecciones.push(bestT);
+      }
+    }
+  }
+
+  // Si hay múltiples ramas disjuntas, incluir los cortes de parámetro entre ramas como tEspeciales
+  if (branches.length > 1) {
+    for (let bIdx = 1; bIdx < branches.length; bIdx++) {
+      const tCut = branchOffsets[bIdx] / totalLen;
+      if (!tIntersecciones.some((tPrev) => Math.abs(tPrev - tCut) < 1e-2)) {
+        tIntersecciones.push(tCut);
       }
     }
   }
 
   const gamma = (t: number): [number, number] => {
-    const u = THREE.MathUtils.clamp(t, 0, 1) * totalLen;
+    const uGlobal = THREE.MathUtils.clamp(t, 0, 1) * totalLen;
+    let bIdx = 0;
+    while (bIdx < branches.length - 1 && branchOffsets[bIdx + 1] <= uGlobal) {
+      bIdx++;
+    }
+    const br = branches[bIdx];
+    const u = THREE.MathUtils.clamp(uGlobal - branchOffsets[bIdx], 0, br.len);
     let idx = 1;
-    while (idx < cumLen.length - 1 && cumLen[idx] < u) idx++;
-    const l0 = cumLen[idx - 1];
-    const l1 = cumLen[idx];
+    while (idx < br.cumLen.length - 1 && br.cumLen[idx] < u) idx++;
+    const l0 = br.cumLen[idx - 1];
+    const l1 = br.cumLen[idx];
     const alpha = l1 > l0 ? (u - l0) / (l1 - l0) : 0;
-    const x = chain[idx - 1][0] + alpha * (chain[idx][0] - chain[idx - 1][0]);
-    const y = chain[idx - 1][1] + alpha * (chain[idx][1] - chain[idx - 1][1]);
+    const x = br.pts[idx - 1][0] + alpha * (br.pts[idx][0] - br.pts[idx - 1][0]);
+    const y = br.pts[idx - 1][1] + alpha * (br.pts[idx][1] - br.pts[idx - 1][1]);
     return [x, y];
   };
 
-  return { ok: true, gamma, cerrada: closed, tIntersecciones };
+  const allClosed = branches.every((b) => b.closed);
+  return { ok: true, gamma, cerrada: allClosed, tIntersecciones };
 }
 
 export function construirProblemaPersonalizado(

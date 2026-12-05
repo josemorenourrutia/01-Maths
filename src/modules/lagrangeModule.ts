@@ -70,7 +70,16 @@ const RAW_EXPRS_3D: Record<
     g1: 'x^2 + y^2 - 1',
     g2: 'x + y + z - 1'
   },
-  caja_compacta_3d: { f: 'x*y*z - x - y + 0.5*z', g1: 'max(|x|, |y|, |z|) - 1.1' }
+  caja_compacta_3d: { f: 'x*y*z - x - y + 0.5*z', g1: 'max(|x|, |y|, |z|) - 1.1' },
+  desigualdad_1g: {
+    f: '(x - 0.5)^2 + (y + 0.3)^2 + z^2',
+    g1: 'x^2 + y^2 + z^2 - 1'
+  },
+  desigualdad_2g: {
+    f: 'x + y + 2*z',
+    g1: 'x^2 + y^2 - 1',
+    g2: 'x + y + z - 1'
+  }
 };
 
 export function mountLagrangeModule(
@@ -276,11 +285,13 @@ export function mountLagrangeModule(
         <label style="display:flex;flex-direction:column;gap:3px;color:#cbd5e1;">
           <span>Problema de estudio (ℝ³):</span>
           <select id="lag3DPresetSelect">
-            <option value="esfera_lineal">${PROBLEMAS_LAGRANGE_3D.esfera_lineal.titulo}</option>
-            <option value="bola_interior_frontera">${PROBLEMAS_LAGRANGE_3D.bola_interior_frontera.titulo}</option>
-            <option value="dos_superficies_cilindro_plano">${PROBLEMAS_LAGRANGE_3D.dos_superficies_cilindro_plano.titulo}</option>
-            <option value="caja_compacta_3d">${PROBLEMAS_LAGRANGE_3D.caja_compacta_3d.titulo}</option>
-            <option value="personalizado_3d">5. Personalizado 3D (f(x,y,z) y restricción)</option>
+            <option value="esfera_lineal">${PROBLEMAS_LAGRANGE_3D.esfera_lineal?.titulo ?? '1. Esfera: ∇f = λ∇g en ℝ³'}</option>
+            <option value="bola_interior_frontera">${PROBLEMAS_LAGRANGE_3D.bola_interior_frontera?.titulo ?? '2. Bola sólida: mínimo interior y máximo en frontera'}</option>
+            <option value="dos_superficies_cilindro_plano">${PROBLEMAS_LAGRANGE_3D.dos_superficies_cilindro_plano?.titulo ?? '3. Dos restricciones: cilindro ∩ plano (λ₁, λ₂)'}</option>
+            <option value="caja_compacta_3d">${PROBLEMAS_LAGRANGE_3D.caja_compacta_3d?.titulo ?? '4. Caja compacta: interior + caras + aristas + vértices'}</option>
+            <option value="desigualdad_1g">${PROBLEMAS_LAGRANGE_3D.desigualdad_1g?.titulo ?? '5. Desigualdad 1 restricción: g₁(x,y,z) ≤ 0 (KKT)'}</option>
+            <option value="desigualdad_2g">${PROBLEMAS_LAGRANGE_3D.desigualdad_2g?.titulo ?? '6. Desigualdades 2 restricciones: g₁ ≤ 0 ∧ g₂ ≤ 0 (KKT)'}</option>
+            <option value="personalizado_3d">7. Personalizado 3D (f(x,y,z) y restricción)</option>
           </select>
         </label>
 
@@ -296,8 +307,10 @@ export function mountLagrangeModule(
               <option value="esfera">Esfera sólida: x² + y² + z² ≤ R²</option>
               <option value="elipsoide">Elipsoide: x²/a² + y²/b² + z²/c² ≤ 1</option>
               <option value="caja">Caja compacta: [x₀,x₁] × [y₀,y₁] × [z₀,z₁]</option>
-              <option value="implicita_1g">1 superficie: g(x, y, z) = 0 (1 multiplicador λ)</option>
-              <option value="interseccion_2g">2 superficies: g₁ = 0 y g₂ = 0 (λ₁, λ₂)</option>
+              <option value="implicita_1g">1 igualdad: g(x, y, z) = 0 (1 multiplicador λ)</option>
+              <option value="interseccion_2g">2 igualdades: g₁ = 0 y g₂ = 0 (λ₁, λ₂)</option>
+              <option value="desigualdad_1g">1 desigualdad: g₁(x, y, z) ≤ 0 (KKT)</option>
+              <option value="desigualdad_2g">2 desigualdades: g₁ ≤ 0 ∧ g₂ ≤ 0 (KKT)</option>
             </select>
           </label>
 
@@ -322,12 +335,12 @@ export function mountLagrangeModule(
           </div>
 
           <div id="lag3DParamsG1" style="display:none;flex-direction:column;gap:2px;font-size:11px;color:#cbd5e1;">
-            <span>Superficie g₁(x, y, z) = 0:</span>
+            <span id="lag3DLabelG1">Superficie g₁(x, y, z) = 0:</span>
             <math-field id="lag3DInputG1" class="lag-mf"></math-field>
           </div>
 
           <div id="lag3DParamsG2" style="display:none;flex-direction:column;gap:2px;font-size:11px;color:#cbd5e1;">
-            <span>Segunda superficie g₂(x, y, z) = 0:</span>
+            <span id="lag3DLabelG2">Segunda superficie g₂(x, y, z) = 0:</span>
             <math-field id="lag3DInputG2" class="lag-mf"></math-field>
           </div>
 
@@ -441,7 +454,10 @@ export function mountLagrangeModule(
       else if (customCfg3D.tipoRegion === 'elipsoide')
         rawG1 = `x^2/${customCfg3D.semiA}^2 + y^2/${customCfg3D.semiB}^2 + z^2/${customCfg3D.semiC}^2 - 1`;
       else if (customCfg3D.tipoRegion === 'caja') rawG1 = 'caja';
-      else if (customCfg3D.tipoRegion === 'interseccion_2g') {
+      else if (
+        customCfg3D.tipoRegion === 'interseccion_2g' ||
+        customCfg3D.tipoRegion === 'desigualdad_2g'
+      ) {
         rawG1 = customCfg3D.exprG1;
         rawG2 = customCfg3D.exprG2;
       } else {
@@ -655,11 +671,31 @@ export function mountLagrangeModule(
     (panel.querySelector('#lag3DParamsCaja') as HTMLElement).style.display =
       customCfg3D.tipoRegion === 'caja' ? 'grid' : 'none';
 
-    const esImp =
-      customCfg3D.tipoRegion === 'implicita_1g' || customCfg3D.tipoRegion === 'interseccion_2g';
-    (panel.querySelector('#lag3DParamsG1') as HTMLElement).style.display = esImp ? 'flex' : 'none';
-    (panel.querySelector('#lag3DParamsG2') as HTMLElement).style.display =
-      customCfg3D.tipoRegion === 'interseccion_2g' ? 'flex' : 'none';
+    const tieneG1 =
+      customCfg3D.tipoRegion === 'implicita_1g' ||
+      customCfg3D.tipoRegion === 'interseccion_2g' ||
+      customCfg3D.tipoRegion === 'desigualdad_1g' ||
+      customCfg3D.tipoRegion === 'desigualdad_2g';
+
+    const tieneG2 =
+      customCfg3D.tipoRegion === 'interseccion_2g' ||
+      customCfg3D.tipoRegion === 'desigualdad_2g';
+
+    const esDesig =
+      customCfg3D.tipoRegion === 'desigualdad_1g' ||
+      customCfg3D.tipoRegion === 'desigualdad_2g';
+
+    (panel.querySelector('#lag3DParamsG1') as HTMLElement).style.display = tieneG1 ? 'flex' : 'none';
+    (panel.querySelector('#lag3DParamsG2') as HTMLElement).style.display = tieneG2 ? 'flex' : 'none';
+
+    const lblG1 = panel.querySelector('#lag3DLabelG1') as HTMLElement;
+    const lblG2 = panel.querySelector('#lag3DLabelG2') as HTMLElement;
+    lblG1.textContent = esDesig
+      ? 'Restricción g₁(x, y, z) ≤ 0:'
+      : 'Superficie g₁(x, y, z) = 0:';
+    lblG2.textContent = esDesig
+      ? 'Segunda restricción g₂(x, y, z) ≤ 0:'
+      : 'Segunda superficie g₂(x, y, z) = 0:';
   };
 
   const actualizarVisual3D = () => {
@@ -679,25 +715,43 @@ export function mountLagrangeModule(
     const gg1Str = `(${gg1[0].toFixed(2)},\\; ${gg1[1].toFixed(2)},\\; ${gg1[2].toFixed(2)})`;
 
     if (foco3D.origen === 'interior_3d') {
+      const lamsInactivos =
+        problemaActual3D.tipo === 'desigualdad_2g'
+          ? '\\lambda_1 = 0,\\; \\lambda_2 = 0\\; (\\text{inactivas})'
+          : problemaActual3D.tipo === 'desigualdad_1g'
+            ? '\\lambda_1 = 0\\; (\\text{inactiva})'
+            : '\\text{Interior estricto}';
       eval3DBox.innerHTML = `
         <div>${renderLatex(`\\text{Interior } P = ${pStr}:\\quad \\nabla f(P) = ${gfStr} = \\mathbf{0}`)}</div>
+        <div style="color:#6ee7b7;margin-top:2px;">${renderLatex(lamsInactivos)}</div>
+      `;
+    } else if (foco3D.origen === 'superficie_g2' && problemaActual3D.g2) {
+      const gg2 = gradiente3D(problemaActual3D.g2, foco3D.x, foco3D.y, foco3D.z);
+      const gg2Str = `(${gg2[0].toFixed(2)},\\; ${gg2[1].toFixed(2)},\\; ${gg2[2].toFixed(2)})`;
+      eval3DBox.innerHTML = `
+        <div>${renderLatex(`\\text{En } P = ${pStr}:\\quad \\nabla f = ${gfStr},\\; \\nabla g_2 = ${gg2Str}`)}</div>
+        <div style="color:#fde047;margin-top:2px;">${renderLatex(`\\lambda_1 = 0\\; (g_1<0),\\quad \\lambda_2 = ${(foco3D.lambda2 ?? 0).toFixed(3)}\\; (g_2=0)`)}</div>
       `;
     } else if (problemaActual3D.g2 && foco3D.lambda2 !== undefined) {
       const gg2 = gradiente3D(problemaActual3D.g2, foco3D.x, foco3D.y, foco3D.z);
       const gg2Str = `(${gg2[0].toFixed(2)},\\; ${gg2[1].toFixed(2)},\\; ${gg2[2].toFixed(2)})`;
+      const estadoL2 =
+        foco3D.origen === 'superficie_lagrange'
+          ? '\\lambda_2 = 0\\; (g_2<0)'
+          : `\\lambda_2 = ${foco3D.lambda2.toFixed(3)}`;
       eval3DBox.innerHTML = `
         <div>${renderLatex(`\\text{En } P = ${pStr}:\\quad \\nabla f = ${gfStr}`)}</div>
         <div>${renderLatex(`\\nabla g_1 = ${gg1Str},\\quad \\nabla g_2 = ${gg2Str}`)}</div>
-        <div style="color:#fde047;margin-top:2px;">${renderLatex(`\\lambda_1 = ${(foco3D.lambda1 ?? 0).toFixed(3)},\\quad \\lambda_2 = ${foco3D.lambda2.toFixed(3)}`)}</div>
+        <div style="color:#fde047;margin-top:2px;">${renderLatex(`\\lambda_1 = ${(foco3D.lambda1 ?? 0).toFixed(3)},\\quad ${estadoL2}`)}</div>
       `;
     } else {
       const lamStr =
         foco3D.lambda1 !== undefined && Number.isFinite(foco3D.lambda1)
-          ? `\\lambda = ${foco3D.lambda1.toFixed(3)}`
+          ? `\\lambda_1 = ${foco3D.lambda1.toFixed(3)}`
           : '\\text{Vértice / arista}';
       eval3DBox.innerHTML = `
         <div>${renderLatex(`\\text{En } P = ${pStr}:\\quad \\nabla f = ${gfStr},\\; \\nabla g = ${gg1Str}`)}</div>
-        <div style="color:#fde047;margin-top:2px;">${renderLatex(`\\nabla f(P) = \\lambda \\nabla g(P) \\implies ${lamStr}`)}</div>
+        <div style="color:#fde047;margin-top:2px;">${renderLatex(`\\nabla f(P) = \\lambda_1 \\nabla g(P) \\implies ${lamStr}`)}</div>
       `;
     }
   };
@@ -724,15 +778,23 @@ export function mountLagrangeModule(
 
       let detalle = `<span style="color:#94a3b8;">Frontera 3D</span>`;
       if (c.origen === 'interior_3d') {
-        detalle = `<span style="color:#94a3b8;">${c.hessianaInfo ?? 'Interior ∇f = 0'}</span>`;
+        const tagKkt =
+          problemaActual3D.tipo === 'desigualdad_1g' || problemaActual3D.tipo === 'desigualdad_2g'
+            ? ' · λ=0 (inactiva)'
+            : '';
+        detalle = `<span style="color:#94a3b8;">${c.hessianaInfo ?? 'Interior ∇f = 0'}${tagKkt}</span>`;
       } else if (c.origen === 'curva_2_multiplicadores') {
-        detalle = `<span style="color:#fde047;">λ₁=${(c.lambda1 ?? 0).toFixed(2)}, λ₂=${(c.lambda2 ?? 0).toFixed(2)}</span>`;
+        detalle = `<span style="color:#fde047;">g₁=g₂=0: λ₁=${(c.lambda1 ?? 0).toFixed(2)}, λ₂=${(c.lambda2 ?? 0).toFixed(2)}</span>`;
+      } else if (c.origen === 'superficie_g2') {
+        detalle = `<span style="color:#fde047;">g₂=0 activa: λ₁=0, λ₂=${(c.lambda2 ?? 0).toFixed(2)}</span>`;
       } else if (c.origen === 'arista_3d') {
         detalle = `<span style="color:#cbd5e1;">Arista de caja (1D)</span>`;
       } else if (c.origen === 'vertice_3d') {
         detalle = `<span style="color:#fde047;">Vértice de caja (0D)</span>`;
       } else if (c.lambda1 !== undefined && Number.isFinite(c.lambda1)) {
-        detalle = `<span style="color:#94a3b8;">Lagrange: λ = ${c.lambda1.toFixed(3)}</span>`;
+        const tagG2 =
+          problemaActual3D.tipo === 'desigualdad_2g' ? ', λ₂=0' : '';
+        detalle = `<span style="color:#94a3b8;">g₁=0 activa: λ₁=${c.lambda1.toFixed(3)}${tagG2}</span>`;
       }
 
       row.innerHTML = `
@@ -918,9 +980,9 @@ export function mountLagrangeModule(
 
       hudLegend.innerHTML = `
         <strong>Lagrange 3D (ℝ³):</strong>
-        <span style="color:#3b82f6;">Superficie azul:</span> restricción g₁=0 ·
-        <span style="color:#38bdf8;">Superficie cian:</span> nivel f(x,y,z)=c ·
-        <span style="color:#ef4444;">∇f</span> / <span style="color:#38bdf8;">∇g₁</span> / <span style="color:#facc15;">∇g₂</span>
+        <span style="color:#3b82f6;">Superficie azul:</span> frontera g₁=0 ·
+        <span style="color:#4ade80;">Curva verde:</span> g₁=0 ∩ g₂=0 ·
+        <span style="color:#38bdf8;">Superficie cian:</span> nivel f(x,y,z)=c
       `;
       actualizarVisibilidadSubpanelesCustom3D();
       if (presetId3D === 'personalizado_3d') aplicarPersonalizado3D();
