@@ -593,13 +593,37 @@ export async function mountDiffGeomModule(
   const elFrenetOsc = panel.querySelector('#dgFrenetOsc') as HTMLInputElement;
   const elReadout = panel.querySelector('#dgReadout') as HTMLElement;
 
+  // const actualizarLeyenda = () => {
+  //   if (state.modo === 'curvas_nivel') {
+  //     hudLegend.innerHTML = `
+  //       <strong>Curvas de nivel:</strong> Familia estática en 3D y proyectada en el suelo ·
+  //       <span style="color:#fde047;">Amarillo:</span> cota z bajo el ratón ·
+  //       <span style="color:#f97316;">Naranja:</span> descenso (-∇f) ·
+  //       <span style="color:#fb7185;">Coral:</span> ascenso (+∇f)
+  //     `;
+  //   } else if (state.modo === 'plano_tangente') {
+  //     hudLegend.innerHTML = `
+  //       <strong>Geometría local:</strong> Mueve el ratón sobre la superficie ·
+  //       <span style="color:#38bdf8;">Flecha azul:</span> Normal unitaria N = ∇F/‖∇F‖ ·
+  //       <span style="color:#7dd3fc;">Plano:</span> Espacio tangente TₚS
+  //     `;
+  //   } else {
+  //     hudLegend.innerHTML = `
+  //       <strong>Triedro móvil en S₁ ∩ S₂:</strong>
+  //       <span style="color:#ef4444;">T (Tangente)</span> ·
+  //       <span style="color:#22c55e;">N (Normal)</span> ·
+  //       <span style="color:#06b6d4;">B (Binormal = T × N)</span>
+  //     `;
+  //   }
+  // };
+
   const actualizarLeyenda = () => {
     if (state.modo === 'curvas_nivel') {
       hudLegend.innerHTML = `
         <strong>Curvas de nivel:</strong> Familia estática en 3D y proyectada en el suelo ·
         <span style="color:#fde047;">Amarillo:</span> cota z bajo el ratón ·
-        <span style="color:#f97316;">Naranja:</span> descenso (-∇f) ·
-        <span style="color:#fb7185;">Coral:</span> ascenso (+∇f)
+        <span style="color:#ef4444;">Rojo:</span> descenso (-∇f) ·
+        <span style="color:#34d399;">Verde:</span> ascenso (+∇f)
       `;
     } else if (state.modo === 'plano_tangente') {
       hudLegend.innerHTML = `
