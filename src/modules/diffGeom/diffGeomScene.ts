@@ -117,11 +117,12 @@ export class DiffGeomVisualRig {
     // 4b. Líneas de máximo descenso (-∇f) y ascenso (+∇f) ortogonales a las curvas de nivel
     this.descent3DLine = new THREE.Line(
       new THREE.BufferGeometry(),
-      new THREE.LineBasicMaterial({ color: '#f97316' })
+      // new THREE.LineBasicMaterial({ color: '#f97316' })
+      new THREE.LineBasicMaterial({ color: '#ff1e42' })
     );
     this.descentFloorLine = new THREE.Line(
       new THREE.BufferGeometry(),
-      new THREE.LineBasicMaterial({ color: '#f97316' })
+      new THREE.LineBasicMaterial({ color: '#ff1e42' })
     );
     this.ascent3DLine = new THREE.Line(
       new THREE.BufferGeometry(),
@@ -208,7 +209,7 @@ export class DiffGeomVisualRig {
       new THREE.Vector3(1, 0, 0),
       new THREE.Vector3(),
       0.6,
-      0xf97316,
+      0xdc2626, //0xf97316,
       0.15,
       0.08
     );
