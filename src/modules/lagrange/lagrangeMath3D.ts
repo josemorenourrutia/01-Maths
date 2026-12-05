@@ -128,7 +128,7 @@ export const PROBLEMAS_LAGRANGE_3D: Record<
     notaPedagogica:
       'La intersección del cilindro y el plano es una elipse en ℝ³. En los extremos, ∇f pertenece al plano normal generado por ∇g₁ y ∇g₂, con dos multiplicadores λ₁ y λ₂.',
     f: (x, y, z) => x + y + 2 * z,
-    g1: (x, y, z) => x * x + y * y - 1,
+    g1: (x, y, _z) => x * x + y * y - 1,
     g2: (x, y, z) => x + y + z - 1,
     boxXYZ: 1.65
   },
